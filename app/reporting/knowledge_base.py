@@ -113,6 +113,19 @@ _KNOWLEDGE_BASE: dict[str, KnowledgeBaseEntry] = {
         "the authenticated identity actually owns/has rights to the specific "
         "object being accessed, not just that they're authenticated at all.",
     ),
+    "race_condition": KnowledgeBaseEntry(
+        cwe_id="CWE-362",
+        cwe_name="Concurrent Execution using Shared Resource with Improper "
+        "Synchronization ('Race Condition')",
+        impact="A state-changing operation (coupon redemption, fund transfer, "
+        "vote, single-use invite, etc.) that isn't correctly serialized can be "
+        "triggered more times than intended by firing concurrent requests, "
+        "producing more successful effects than the business logic allows.",
+        remediation="Use a database-level unique constraint, row lock (SELECT "
+        "... FOR UPDATE), or an idempotency key/atomic compare-and-swap around "
+        "the state check and the state change, so concurrent requests can't "
+        "both observe the pre-change state before either commits its change.",
+    ),
     "cors": KnowledgeBaseEntry(
         cwe_id="CWE-942",
         cwe_name="Permissive Cross-domain Policy with Untrusted Domains",
@@ -191,6 +204,17 @@ _KNOWLEDGE_BASE: dict[str, KnowledgeBaseEntry] = {
         remediation="Require authentication at the WebSocket handshake (e.g. via "
         "a signed token in the connection URL or an auth cookie) if the endpoint "
         "isn't intentionally public.",
+    ),
+    "outdated_component": KnowledgeBaseEntry(
+        cwe_id="CWE-1104",
+        cwe_name="Use of Unmaintained Third Party Components",
+        impact="Software that no longer receives vendor security fixes accumulates "
+        "publicly known weaknesses over time. This finding is based on a version "
+        "banner only: it does not show that any specific flaw is present or "
+        "reachable, and patched distribution builds can report an old version.",
+        remediation="Confirm the real patch level (package changelog, vendor "
+        "advisory), then upgrade to a release that is still in upstream security "
+        "support and stop advertising exact versions in response headers.",
     ),
     "http_method_enumeration": KnowledgeBaseEntry(
         cwe_id="CWE-650",

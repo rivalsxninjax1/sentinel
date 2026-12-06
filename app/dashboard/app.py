@@ -28,7 +28,7 @@ phase (see docs/dashboard.md).
 
 from __future__ import annotations
 
-from app.dashboard import templates
+from app.dashboard import progress_store, templates
 from app.dashboard.quickscan import (
     QuickScanError,
     build_temp_config,
@@ -36,6 +36,7 @@ from app.dashboard.quickscan import (
     run_remaining_pipeline,
     run_scan_create,
 )
+from app.core.lifecycle import ScanState
 from app.reporting.builder import ReportBuilder
 from app.reporting.renderers import html_renderer
 from app.storage.db import get_engine, init_db, make_session_factory, session_scope
@@ -44,18 +45,20 @@ from app.storage.repository import (
     FindingsRepository,
     IntelligenceRepository,
     ScanRepository,
+    ScannerCoverageRepository,
     TargetRepository,
 )
 
 try:
     from fastapi import BackgroundTasks, FastAPI, Form, HTTPException
-    from fastapi.responses import HTMLResponse, RedirectResponse
+    from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
     _FASTAPI_AVAILABLE = True
 except Exception as exc:  # pragma: no cover - exercised only when fastapi is absent
     FastAPI = None  # type: ignore[assignment]
     HTTPException = None  # type: ignore[assignment]
     HTMLResponse = None  # type: ignore[assignment]
+    JSONResponse = None  # type: ignore[assignment]
     RedirectResponse = None  # type: ignore[assignment]
     BackgroundTasks = None  # type: ignore[assignment]
     Form = None  # type: ignore[assignment]
@@ -80,6 +83,35 @@ _STATUS_CLASS = {"complete": "complete", "stopped": "stopped"}
 
 def _status_class(status: str) -> str:
     return _STATUS_CLASS.get(status, "default")
+
+
+# Fallback mapping from the database's real ScanState (app/core/lifecycle.py) to
+# a (stage, stage_status) pair matching progress_store's shape, used only when
+# progress_store has no live in-memory entry for a scan (see scan_progress()'s
+# docstring for when that happens). Necessarily coarser than progress_store's
+# own tracking — e.g. "discovery" covers both discover-js and classify running,
+# since the database itself can't distinguish them (see
+# app/dashboard/progress_store.py's module docstring) — but every value here is
+# at least consistent with app/cli/main.py's actual precondition/transition
+# logic for each stage, not a guess.
+_DB_STATUS_TO_STAGE: dict[str, tuple[str, str]] = {
+    "created": ("create", "running"),
+    "scope_validated": ("create", "done"),
+    "recon": ("crawl", "running"),
+    "discovery": ("discover-js", "running"),
+    "intelligence": ("classify", "done"),
+    "prioritized": ("test", "running"),
+    "testing": ("test", "done"),
+    "verifying": ("verify", "running"),
+    "correlating": ("verify", "done"),
+    "reporting": ("report", "running"),
+    "complete": ("report", "done"),
+    "stopped": ("report", "failed"),
+}
+
+
+def _derive_stage_from_db_status(status: str) -> tuple[str, str]:
+    return _DB_STATUS_TO_STAGE.get(status, ("create", "running"))
 
 
 def create_dashboard_app(storage_path: str):
@@ -130,6 +162,9 @@ def create_dashboard_app(storage_path: str):
         mode: str = Form("safe"),
         ollama_model: str = Form(""),
         authorized: str | None = Form(None),
+        ai_classify: str | None = Form(None),
+        ai_analysis: str | None = Form(None),
+        advanced_config: str = Form(""),
     ):
         if not authorized:
             return HTMLResponse(
@@ -145,18 +180,68 @@ def create_dashboard_app(storage_path: str):
             config_path = await build_temp_config(
                 target_name, hostname, seed_url, mode, storage_path,
                 ollama_model=ollama_model or None,
+                classify_enabled=bool(ai_classify),
+                extra_target_yaml=advanced_config or None,
             )
             scan_id = await run_scan_create(config_path)
         except QuickScanError as exc:
             return HTMLResponse(templates.render_error("Could not start scan", str(exc)), status_code=400)
 
+        progress_store.set_progress(scan_id, "create", "done")
+
         # The rest of the pipeline (crawl -> discover-js -> classify -> test ->
         # verify -> report) runs in the background so this request returns
-        # immediately; the operator lands on the scan overview page and can
-        # refresh to watch it progress through lifecycle states.
-        background_tasks.add_task(run_remaining_pipeline, config_path, scan_id)
+        # immediately; the operator lands on the scan overview page, which polls
+        # GET /scans/{id}/progress and shows a live progress bar until it's done.
+        def _on_progress(stage: str, stage_status: str) -> None:
+            progress_store.set_progress(scan_id, stage, stage_status)
+
+        background_tasks.add_task(
+            run_remaining_pipeline, config_path, scan_id, progress_cb=_on_progress,
+            ai_analysis=bool(ai_analysis),
+        )
 
         return RedirectResponse(url=f"/scans/{scan_id}", status_code=303)
+
+    @app.get("/scans/{scan_id}/progress")
+    async def scan_progress(scan_id: str) -> JSONResponse:
+        """Polled by the scan overview page's live progress bar (see
+        app/dashboard/templates.py). Prefers the in-memory
+        `progress_store` (finer-grained: distinguishes `discover-js` from
+        `classify`, see its module docstring) and falls back to deriving a
+        coarser label straight from the database's real `ScanState` when no
+        in-memory entry exists — e.g. the dashboard process was restarted, or
+        this scan was run via the CLI rather than quick-start. Either way the
+        response always has the same shape, so the frontend doesn't need to
+        know which source it came from."""
+        await init_db(engine)
+        async with session_scope(session_factory) as session:
+            scan = await ScanRepository(session).get(scan_id)
+        if scan is None:
+            raise HTTPException(status_code=404, detail="Scan not found")
+
+        live = progress_store.get_progress(scan_id)
+        if live is not None:
+            stage, stage_status = live.stage, live.stage_status
+        else:
+            stage, stage_status = _derive_stage_from_db_status(scan.status)
+
+        # The database's own terminal states are the authoritative signal that
+        # polling should stop — progress_store might lag behind (e.g. a crash
+        # between the last progress_cb call and the DB write) or simply have no
+        # entry at all for a CLI-run scan that's already finished.
+        is_terminal = scan.status in (ScanState.COMPLETE.value, ScanState.STOPPED.value)
+
+        return JSONResponse(
+            {
+                "scan_id": scan_id,
+                "stage": stage,
+                "stage_status": stage_status,
+                "label": progress_store.STAGE_LABELS.get(stage, stage),
+                "percent": progress_store.percent_complete(stage, stage_status),
+                "is_terminal": is_terminal,
+            }
+        )
 
     @app.get("/scans/{scan_id}", response_class=HTMLResponse)
     async def scan_overview(scan_id: str) -> str:
@@ -195,6 +280,11 @@ def create_dashboard_app(storage_path: str):
             ai_count = sum(1 for c in classifications if c.source == "ai")
             fallback_count = sum(1 for c in classifications if c.source == "fallback")
 
+            coverage_rows = await ScannerCoverageRepository(session).list_for_scan(scan_id)
+            scanner_coverage = [
+                {"name": row.scanner_name, "status": row.status} for row in coverage_rows
+            ]
+
         return templates.render_scan_overview(
             scan_id=scan_id,
             target_name=target.name if target else "unknown",
@@ -214,6 +304,8 @@ def create_dashboard_app(storage_path: str):
             classification_count=len(classifications),
             ai_count=ai_count,
             fallback_count=fallback_count,
+            scanner_coverage=scanner_coverage,
+            is_terminal=scan.status in (ScanState.COMPLETE.value, ScanState.STOPPED.value),
         )
 
     @app.get("/scans/{scan_id}/findings", response_class=HTMLResponse)

@@ -21,6 +21,21 @@ target:
   #     kind: header
   #     name: Authorization
   #     env_var: SENTINEL_AUTH_USER_B
+  #     # Optional (Phase 9b) — an ID this identity genuinely owns in the target
+  #     # app (an account/order ID, etc.), so role_swap_authorization can test
+  #     # whether a DIFFERENT identity's own credentials can access it. Requires
+  #     # at least two identities each declaring a distinct owned_id.
+  #     owned_id: "456"
+
+  # Optional (Phase 9b) — explicit, one-endpoint-at-a-time opt-in for
+  # race_condition. Nothing is race-tested unless named here exactly (no
+  # wildcards). Fires `concurrency` concurrent requests (hard-capped at 10) at
+  # `path` and flags it if more than `max_expected_successes` return 2xx.
+  # race_condition_endpoints:
+  #   - path: "/api/redeem-coupon"
+  #     method: POST
+  #     concurrency: 5
+  #     max_expected_successes: 1
 
 scan:
   mode: passive # passive | safe | active
@@ -36,3 +51,9 @@ llm:
   model: "llama3.1:8b-instruct-q4_K_M"
   base_url: "http://localhost:11434"
   temperature: 0
+  # Pre-test AI classification (scan classify) is OFF by default — it was
+  # slow in practice and its output isn't consumed by anything downstream
+  # yet (see docs/ollama.md). The AI touchpoint that's actually useful,
+  # scan report's one-call executive summary/verdict, is unaffected by this
+  # and runs regardless. Set true to re-enable per-endpoint classification.
+  classify_enabled: false

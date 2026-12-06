@@ -5,8 +5,11 @@ anyway, sends no additional requests, injects no payloads. Safe at any scan mode
 
 from __future__ import annotations
 
+import httpx
+
 from app.core.http_client import SentinelHTTPClient
 from app.scanners.base import DeterministicScanner, ScanTarget
+from app.scope.engine import ScopeViolation
 from app.tools.models import NormalizedFinding
 
 # header (lowercased) -> (display name, severity if missing)
@@ -29,7 +32,16 @@ class SecurityHeadersScanner(DeterministicScanner):
     async def scan(
         self, target: ScanTarget, http_client: SentinelHTTPClient
     ) -> list[NormalizedFinding]:
-        response = await http_client.get(target.url)
+        try:
+            response = await http_client.get(target.url)
+        except (httpx.HTTPError, ScopeViolation):
+            # A connection failure here isn't a "no missing headers" finding —
+            # it's no information at all. Found as a real gap (this scanner
+            # was the one exception to every other scanner's pattern) while
+            # building a per-scanner coverage summary for `scan test`: an
+            # uncaught exception here surfaced as a misleading "never
+            # attempted" rather than the real "ran, hit a connection error."
+            return []
         headers_lower = {k.lower(): v for k, v in response.headers.items()}
         findings: list[NormalizedFinding] = []
 

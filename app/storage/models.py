@@ -12,7 +12,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import JSON, DateTime, ForeignKey, String
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, String
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -245,3 +245,57 @@ class OOBInteraction(Base):
     path: Mapped[str] = mapped_column(String(2048), nullable=False)
     headers_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class ScannerCoverage(Base):
+    """One row per (scan, scanner) pair, recorded at the end of `scan test`
+    (app/cli/main.py). Exists because a scanner that ran and found nothing
+    leaves NO trace in the Test/Finding tables — indistinguishable from a
+    scanner that never ran at all, purely from querying findings. This table
+    is what lets `scan test`'s coverage summary (previously CLI-stdout only)
+    also be displayed in the dashboard and in generated reports: "did
+    scanner X actually run against this scan?" answered directly, without
+    re-deriving it from CLI log output.
+
+    A NEW table rather than a new column on `scans` deliberately — this
+    codebase has no migration framework (schema changes apply via
+    `Base.metadata.create_all`, which only creates tables/columns that don't
+    yet exist in a given SQLite file). A new table is created automatically
+    the next time `init_db()` runs against an existing database, even one
+    from before this table existed; a new column on an existing table would
+    not be, and would break every pre-existing database file instead.
+    """
+
+    __tablename__ = "scanner_coverage"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    scan_id: Mapped[str] = mapped_column(ForeignKey("scans.id"), nullable=False)
+    scanner_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    # "ran" | "errored" | "skipped_mode" | "never_attempted" — matches the four
+    # statuses in scan test's CLI coverage summary and docs/scanners.md exactly.
+    status: Mapped[str] = mapped_column(String(32), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class SubdomainCandidate(Base):
+    """A subdomain discovered by `scan subdomains` (Phase 9c).
+
+    A *candidate* is not in scope. Scope comes only from the operator's config;
+    `status` records the operator's review decision ("candidate" -> "approved" or
+    "rejected") so that a later scan/report can show what was found and what was
+    decided. Approving never edits scope. New table (not a column) for the same
+    no-migration-framework reason documented on ScannerCoverage.
+    """
+
+    __tablename__ = "subdomain_candidates"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    target_id: Mapped[str] = mapped_column(ForeignKey("targets.id"), nullable=False)
+    scan_id: Mapped[str] = mapped_column(ForeignKey("scans.id"), nullable=False)
+    hostname: Mapped[str] = mapped_column(String(255), nullable=False)
+    sources: Mapped[list] = mapped_column(JSON, default=list)
+    resolved_ips: Mapped[list] = mapped_column(JSON, default=list)
+    in_scope: Mapped[bool] = mapped_column(Boolean, default=False)
+    status: Mapped[str] = mapped_column(String(16), default="candidate")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+

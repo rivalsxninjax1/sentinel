@@ -65,11 +65,12 @@ async def test_parameter_level_safe_mode_skips_active_only_scanners():
         )
 
     # reflected_xss + idor_candidate run (both safe); path_traversal/sqli_error_based/
-    # ssti/identity_authorization require active -> skipped (counted, 4 total);
-    # open_redirect and ssrf are gated out entirely by name heuristic before the mode
-    # check even happens, so they contribute to neither counter
+    # ssti/identity_authorization/role_swap_authorization require active -> skipped
+    # (counted, 5 total); open_redirect and ssrf are gated out entirely by name
+    # heuristic before the mode check even happens, so they contribute to neither
+    # counter
     assert result.scanners_run == 2
-    assert result.scanners_skipped_mode == 4
+    assert result.scanners_skipped_mode == 5
 
 
 @pytest.mark.asyncio
@@ -86,8 +87,9 @@ async def test_parameter_level_active_mode_runs_everything_relevant():
     # "redirect_url" matches both the redirect-hint heuristic (open_redirect) and the
     # SSRF hint heuristic (contains "url"): open_redirect, reflected_xss,
     # path_traversal, sqli_error_based, ssrf, ssti, idor_candidate,
-    # identity_authorization (no auth_contexts configured -> returns [] but still runs) = 8
-    assert result.scanners_run == 8
+    # identity_authorization, role_swap_authorization (neither has >=2 auth_contexts
+    # with owned_id configured -> returns [] but still runs) = 9
+    assert result.scanners_run == 9
     assert result.scanners_skipped_mode == 0
 
 
@@ -104,8 +106,8 @@ async def test_parameter_level_never_runs_host_form_or_endpoint_scanners():
 
     # a plain "id" param at active mode with no redirect/ssrf hint match runs:
     # reflected_xss, path_traversal, sqli_error_based, ssti, idor_candidate,
-    # identity_authorization = 6
-    assert result.scanners_run == 6
+    # identity_authorization, role_swap_authorization = 7
+    assert result.scanners_run == 7
     run_names = {f.tool_name for f in result.findings}
     assert run_names.isdisjoint(
         {
@@ -193,3 +195,51 @@ async def test_scanner_exception_is_isolated_and_recorded():
     assert result.scanners_run == 0
     assert len(result.errors) == 1
     assert "boom" in result.errors[0]
+    # Regression: an errored scanner must be distinguishable from one that
+    # never ran at all — found live as a real labeling bug (security_headers/
+    # cors/jwt_weakness all showed as misleading "never attempted" instead of
+    # "ran, errored" in scan test's coverage summary, because nothing tracked
+    # this distinctly before).
+    assert result.scanner_names_errored == {"boom"}
+    assert result.scanner_names_run == set()
+    assert result.scanner_names_skipped_mode == set()
+
+
+@pytest.mark.asyncio
+async def test_race_condition_config_resolved_for_allowlisted_endpoint():
+    from app.core.test_orchestrator import RaceConditionAllowlistEntry
+
+    def handler(request):
+        return httpx.Response(200, content=b"redeemed")
+
+    allowlist = [
+        RaceConditionAllowlistEntry(
+            path="/redeem", method="POST", concurrency=4, max_expected_successes=1
+        )
+    ]
+    async with _client(handler) as client:
+        orchestrator = TestOrchestrator(
+            scanners=build_default_scanners(), mode="active", race_condition_allowlist=allowlist
+        )
+        result = await orchestrator.run_endpoint_level(
+            "https://app.example.com/redeem", "POST", client
+        )
+
+    race_findings = [f for f in result.findings if f.tool_name == "race_condition"]
+    assert len(race_findings) == 1
+    assert race_findings[0].metadata["success_count"] == 4
+
+
+@pytest.mark.asyncio
+async def test_race_condition_not_triggered_for_non_allowlisted_endpoint():
+    def handler(request):
+        return httpx.Response(200, content=b"ok")
+
+    async with _client(handler) as client:
+        orchestrator = TestOrchestrator(scanners=build_default_scanners(), mode="active")
+        result = await orchestrator.run_endpoint_level(
+            "https://app.example.com/redeem", "POST", client
+        )
+
+    race_findings = [f for f in result.findings if f.tool_name == "race_condition"]
+    assert race_findings == []

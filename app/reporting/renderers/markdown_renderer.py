@@ -21,6 +21,29 @@ def render(report: ReportData) -> str:
     lines.append(f"- **Generated:** {report.generated_at.isoformat()}")
     lines.append("")
 
+    if report.ai_analysis is not None:
+        a = report.ai_analysis
+        lines.append("## AI Analysis")
+        lines.append("")
+        lines.append(
+            f"**Overall verdict: {a.overall_verdict.upper()}** *(a synthesis of the "
+            "findings below, not an independent finding of its own — see each "
+            "finding's own severity/confidence for that)*"
+        )
+        lines.append("")
+        lines.append(a.executive_summary)
+        lines.append("")
+        if a.key_themes:
+            lines.append("**Patterns across findings:**")
+            for theme in a.key_themes:
+                lines.append(f"- {theme}")
+            lines.append("")
+        if a.prioritized_next_steps:
+            lines.append("**Prioritized next steps:**")
+            for i, step in enumerate(a.prioritized_next_steps, start=1):
+                lines.append(f"{i}. {step}")
+            lines.append("")
+
     lines.append("## Summary")
     lines.append("")
     lines.append("| Disposition | Count |")
@@ -43,6 +66,22 @@ def render(report: ReportData) -> str:
             f"*{len(report.excluded_false_positives)} finding(s) were excluded as false "
             f"positives after baseline verification — see appendix below.*"
         )
+        lines.append("")
+
+    if report.scanner_coverage:
+        lines.append("## Scanner Coverage")
+        lines.append("")
+        lines.append(
+            "Which of the registered scanners actually ran against this scan — a "
+            "scanner that ran and found nothing is otherwise indistinguishable from "
+            "one that never ran, if you only look at the findings above. See "
+            "docs/scanners.md for what each status means."
+        )
+        lines.append("")
+        lines.append("| Scanner | Status |")
+        lines.append("|---|---|")
+        for row in sorted(report.scanner_coverage, key=lambda r: r.scanner_name):
+            lines.append(f"| `{row.scanner_name}` | {row.status.replace('_', ' ')} |")
         lines.append("")
 
     grouped: dict[str, list[ReportFinding]] = {}

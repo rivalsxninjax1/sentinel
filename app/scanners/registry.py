@@ -18,7 +18,9 @@ from app.scanners.jwt_weakness import JWTWeaknessScanner
 from app.scanners.mass_assignment_candidate import MassAssignmentCandidateScanner
 from app.scanners.open_redirect import OpenRedirectScanner
 from app.scanners.path_traversal import PathTraversalScanner
+from app.scanners.race_condition import RaceConditionScanner
 from app.scanners.reflected_xss import ReflectedXSSScanner
+from app.scanners.role_swap_authorization import RoleSwapAuthorizationScanner
 from app.scanners.security_headers import SecurityHeadersScanner
 from app.scanners.sqli_error_based import SqliErrorBasedScanner
 from app.scanners.ssrf import SSRFScanner
@@ -43,6 +45,7 @@ def build_default_scanners() -> list[DeterministicScanner]:
         SSTIScanner(),
         IDORCandidateScanner(),
         IdentityAuthorizationScanner(),
+        RoleSwapAuthorizationScanner(),
         # form-level
         CSRFScanner(),
         FileUploadScanner(),
@@ -52,4 +55,6 @@ def build_default_scanners() -> list[DeterministicScanner]:
         GraphQLIntrospectionScanner(),
         WebSocketAuthScanner(),
         HTTPMethodEnumScanner(),
+        # endpoint-level (Phase 9b)
+        RaceConditionScanner(),
     ]

@@ -69,6 +69,7 @@ _MANUAL_REVIEW_CLASSES = {
     "websocket_authorization",
     "graphql_introspection",
     "csrf",
+    "outdated_component",
 }
 
 

@@ -31,6 +31,18 @@ def mode_allows(configured_mode: str, required_mode: str) -> bool:
     return _MODE_ORDER.get(configured_mode, -1) >= _MODE_ORDER.get(required_mode, 99)
 
 
+@dataclass(frozen=True)
+class RaceConditionConfig:
+    """One operator-configured allowlist entry (docs/scanners.md) resolved onto a
+    matching endpoint by TestOrchestrator. Presence of this on a ScanTarget is
+    itself the opt-in signal race_condition.py's scanner requires — every other
+    scanner ignores this field entirely, the same "most scanners ignore it"
+    pattern as ScanTarget.form_fields."""
+
+    concurrency: int
+    max_expected_successes: int
+
+
 @dataclass
 class ScanTarget:
     url: str
@@ -41,6 +53,7 @@ class ScanTarget:
     auth_contexts: list[AuthenticationContext] | None = None  # for identity_authorization
     oob_client: OOBClient | None = None
     oob_scan_id: str | None = None  # threaded through to OOBClient.register_and_wait for DB linkage
+    race_condition_config: RaceConditionConfig | None = None  # opt-in, see race_condition.py
 
 
 class DeterministicScanner(ABC):

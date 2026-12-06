@@ -1,0 +1,259 @@
+{
+  "scan_id": "24c8f388-fdcb-4da4-b00d-bc4a6cc367e2",
+  "target_name": "quick-scan-himalayacollege.edu.np",
+  "scan_mode": "active",
+  "generated_at": "2026-10-24T10:17:19.027260+00:00",
+  "findings": [
+    {
+      "id": "a5d862b2-46b4-4bdf-b7b2-c220d73c7abd",
+      "title": "Missing security header: Content-Security-Policy",
+      "vulnerability_class": "security_headers",
+      "severity": "medium",
+      "confidence": "high",
+      "verification_status": "verified",
+      "disposition": "Likely",
+      "matched_endpoint": "https://himalayacollege.edu.np/",
+      "description": "status=200",
+      "metadata": {
+        "header": "Content-Security-Policy",
+        "vulnerability_class": "security_headers",
+        "confidence": "high"
+      },
+      "evidence": [
+        "status=200"
+      ],
+      "created_at": "2026-10-24T10:17:17.153852",
+      "cwe_id": "CWE-693",
+      "cwe_name": "Protection Mechanism Failure",
+      "impact": "Missing security headers reduce defense-in-depth against clickjacking, MIME-sniffing, and content-injection attacks; impact depends on which header is missing and what else the application does to compensate.",
+      "remediation": "Set Content-Security-Policy, X-Frame-Options, X-Content-Type-Options, Strict-Transport-Security, and Referrer-Policy appropriately for the application; avoid disclosing server/framework versions in Server/X-Powered-By headers.",
+      "approximate_cvss": 5.4,
+      "correlation": null
+    },
+    {
+      "id": "1c7fea4e-a558-4d0d-babb-0e0b13cd179d",
+      "title": "Missing security header: X-Frame-Options",
+      "vulnerability_class": "security_headers",
+      "severity": "low",
+      "confidence": "high",
+      "verification_status": "verified",
+      "disposition": "Likely",
+      "matched_endpoint": "https://himalayacollege.edu.np/",
+      "description": "status=200",
+      "metadata": {
+        "header": "X-Frame-Options",
+        "vulnerability_class": "security_headers",
+        "confidence": "high"
+      },
+      "evidence": [
+        "status=200"
+      ],
+      "created_at": "2026-10-24T10:17:17.157827",
+      "cwe_id": "CWE-693",
+      "cwe_name": "Protection Mechanism Failure",
+      "impact": "Missing security headers reduce defense-in-depth against clickjacking, MIME-sniffing, and content-injection attacks; impact depends on which header is missing and what else the application does to compensate.",
+      "remediation": "Set Content-Security-Policy, X-Frame-Options, X-Content-Type-Options, Strict-Transport-Security, and Referrer-Policy appropriately for the application; avoid disclosing server/framework versions in Server/X-Powered-By headers.",
+      "approximate_cvss": 3.1,
+      "correlation": null
+    },
+    {
+      "id": "3e548da6-48f3-45ec-91ca-c9e69390e26b",
+      "title": "Missing security header: X-Content-Type-Options",
+      "vulnerability_class": "security_headers",
+      "severity": "low",
+      "confidence": "high",
+      "verification_status": "verified",
+      "disposition": "Likely",
+      "matched_endpoint": "https://himalayacollege.edu.np/",
+      "description": "status=200",
+      "metadata": {
+        "header": "X-Content-Type-Options",
+        "vulnerability_class": "security_headers",
+        "confidence": "high"
+      },
+      "evidence": [
+        "status=200"
+      ],
+      "created_at": "2026-10-24T10:17:17.160000",
+      "cwe_id": "CWE-693",
+      "cwe_name": "Protection Mechanism Failure",
+      "impact": "Missing security headers reduce defense-in-depth against clickjacking, MIME-sniffing, and content-injection attacks; impact depends on which header is missing and what else the application does to compensate.",
+      "remediation": "Set Content-Security-Policy, X-Frame-Options, X-Content-Type-Options, Strict-Transport-Security, and Referrer-Policy appropriately for the application; avoid disclosing server/framework versions in Server/X-Powered-By headers.",
+      "approximate_cvss": 3.1,
+      "correlation": null
+    },
+    {
+      "id": "d6559e74-2b7c-4584-bab1-aaa402377fc1",
+      "title": "Missing security header: Referrer-Policy",
+      "vulnerability_class": "security_headers",
+      "severity": "info",
+      "confidence": "high",
+      "verification_status": "verified",
+      "disposition": "Likely",
+      "matched_endpoint": "https://himalayacollege.edu.np/",
+      "description": "status=200",
+      "metadata": {
+        "header": "Referrer-Policy",
+        "vulnerability_class": "security_headers",
+        "confidence": "high"
+      },
+      "evidence": [
+        "status=200"
+      ],
+      "created_at": "2026-10-24T10:17:17.161927",
+      "cwe_id": "CWE-693",
+      "cwe_name": "Protection Mechanism Failure",
+      "impact": "Missing security headers reduce defense-in-depth against clickjacking, MIME-sniffing, and content-injection attacks; impact depends on which header is missing and what else the application does to compensate.",
+      "remediation": "Set Content-Security-Policy, X-Frame-Options, X-Content-Type-Options, Strict-Transport-Security, and Referrer-Policy appropriately for the application; avoid disclosing server/framework versions in Server/X-Powered-By headers.",
+      "approximate_cvss": null,
+      "correlation": null
+    },
+    {
+      "id": "90c27f30-b59f-4d5c-8ed2-7cc2e51f76b4",
+      "title": "'server' header discloses: Vercel",
+      "vulnerability_class": "security_headers",
+      "severity": "info",
+      "confidence": "high",
+      "verification_status": "verified",
+      "disposition": "Likely",
+      "matched_endpoint": "https://himalayacollege.edu.np/",
+      "description": "server: Vercel",
+      "metadata": {
+        "header": "server",
+        "vulnerability_class": "security_headers",
+        "confidence": "high"
+      },
+      "evidence": [
+        "server: Vercel"
+      ],
+      "created_at": "2026-10-24T10:17:17.164142",
+      "cwe_id": "CWE-693",
+      "cwe_name": "Protection Mechanism Failure",
+      "impact": "Missing security headers reduce defense-in-depth against clickjacking, MIME-sniffing, and content-injection attacks; impact depends on which header is missing and what else the application does to compensate.",
+      "remediation": "Set Content-Security-Policy, X-Frame-Options, X-Content-Type-Options, Strict-Transport-Security, and Referrer-Policy appropriately for the application; avoid disclosing server/framework versions in Server/X-Powered-By headers.",
+      "approximate_cvss": null,
+      "correlation": null
+    },
+    {
+      "id": "f4893d3a-8b3d-44a7-9dc5-60847773bdf3",
+      "title": "CORS: Access-Control-Allow-Origin is '*' (any origin allowed)",
+      "vulnerability_class": "cors",
+      "severity": "low",
+      "confidence": "high",
+      "verification_status": "verified",
+      "disposition": "Likely",
+      "matched_endpoint": "https://himalayacollege.edu.np/",
+      "description": "Access-Control-Allow-Origin: *",
+      "metadata": {
+        "vulnerability_class": "cors",
+        "confidence": "high",
+        "credentials_allowed": false
+      },
+      "evidence": [
+        "Access-Control-Allow-Origin: *"
+      ],
+      "created_at": "2026-10-24T10:17:17.166447",
+      "cwe_id": "CWE-942",
+      "cwe_name": "Permissive Cross-domain Policy with Untrusted Domains",
+      "impact": "Combined with credentialed requests, allows an attacker-controlled page to make authenticated cross-origin requests on a victim's behalf.",
+      "remediation": "Reflect only an explicit allow-list of trusted origins in Access-Control-Allow-Origin; never combine a wildcard or reflected-origin policy with Access-Control-Allow-Credentials: true.",
+      "approximate_cvss": 3.1,
+      "correlation": null
+    }
+  ],
+  "excluded_false_positives": [],
+  "summary_by_disposition": {
+    "Likely": 6
+  },
+  "summary_by_severity": {
+    "medium": 1,
+    "low": 3,
+    "info": 2
+  },
+  "scanner_coverage": [
+    {
+      "scanner_name": "cors",
+      "status": "ran"
+    },
+    {
+      "scanner_name": "csrf",
+      "status": "never_attempted"
+    },
+    {
+      "scanner_name": "file_upload",
+      "status": "never_attempted"
+    },
+    {
+      "scanner_name": "graphql_introspection",
+      "status": "ran"
+    },
+    {
+      "scanner_name": "http_method_enum",
+      "status": "ran"
+    },
+    {
+      "scanner_name": "identity_authorization",
+      "status": "never_attempted"
+    },
+    {
+      "scanner_name": "idor_candidate",
+      "status": "never_attempted"
+    },
+    {
+      "scanner_name": "information_exposure",
+      "status": "ran"
+    },
+    {
+      "scanner_name": "jwt_weakness",
+      "status": "ran"
+    },
+    {
+      "scanner_name": "mass_assignment_candidate",
+      "status": "never_attempted"
+    },
+    {
+      "scanner_name": "open_redirect",
+      "status": "never_attempted"
+    },
+    {
+      "scanner_name": "path_traversal",
+      "status": "never_attempted"
+    },
+    {
+      "scanner_name": "race_condition",
+      "status": "ran"
+    },
+    {
+      "scanner_name": "reflected_xss",
+      "status": "never_attempted"
+    },
+    {
+      "scanner_name": "role_swap_authorization",
+      "status": "never_attempted"
+    },
+    {
+      "scanner_name": "security_headers",
+      "status": "ran"
+    },
+    {
+      "scanner_name": "sqli_error_based",
+      "status": "never_attempted"
+    },
+    {
+      "scanner_name": "ssrf",
+      "status": "never_attempted"
+    },
+    {
+      "scanner_name": "ssti",
+      "status": "never_attempted"
+    },
+    {
+      "scanner_name": "websocket_auth",
+      "status": "ran"
+    },
+    {
+      "scanner_name": "xxe",
+      "status": "never_attempted"
+    }
+  ]
+}

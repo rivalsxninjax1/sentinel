@@ -62,6 +62,48 @@ class AuthContextEntry(BaseModel):
     kind: str = Field(pattern="^(header|cookie)$")
     name: str
     env_var: str
+    owned_id: str | None = None
+    """An identifier value (an account/order/user ID, etc.) that this identity
+    genuinely owns in the target application — operator-supplied ground truth,
+    never inferred. Optional; used only by `role_swap_authorization`
+    (docs/scanners.md) to recognize when a URL parameter's value belongs to a
+    specific configured identity, so it can test whether a *different*
+    identity's own credentials can access it. Without at least two identities
+    each declaring a distinct `owned_id`, that scanner finds nothing to do and
+    returns no findings — the same graceful-degradation pattern as everything
+    else auth-context-related."""
+
+
+class RaceConditionEndpointEntry(BaseModel):
+    """Explicit per-endpoint opt-in for `race_condition` (docs/scanners.md).
+    Deliberately NOT a wildcard/pattern allowlist — `path` must match a
+    discovered endpoint's stored path exactly. Firing concurrent requests at a
+    state-changing endpoint (coupon redemption, fund transfer, vote, etc.) is a
+    meaningfully different risk than every other scanner's single-request
+    model, so nothing is race-tested unless the operator names it here
+    explicitly, one endpoint at a time."""
+
+    path: str
+    method: str = "POST"
+    concurrency: int = 5
+    max_expected_successes: int = 1
+
+    @field_validator("concurrency")
+    @classmethod
+    def concurrency_within_safe_bounds(cls, v: int) -> int:
+        if not (1 <= v <= 10):
+            raise ValueError(
+                "race_condition concurrency must be between 1 and 10 — this is a "
+                "hard safety cap, not a suggestion (see docs/scanners.md)."
+            )
+        return v
+
+    @field_validator("max_expected_successes")
+    @classmethod
+    def max_expected_successes_must_be_positive(cls, v: int) -> int:
+        if v < 1:
+            raise ValueError("max_expected_successes must be >= 1")
+        return v
 
 
 class TargetConfig(BaseModel):
@@ -70,6 +112,7 @@ class TargetConfig(BaseModel):
     seed_urls: list[str] = Field(default_factory=list)
     auth_contexts: list[AuthContextEntry] = Field(default_factory=list)
     oob: OOBConfig = Field(default_factory=OOBConfig)
+    race_condition_endpoints: list[RaceConditionEndpointEntry] = Field(default_factory=list)
 
     @field_validator("seed_urls")
     @classmethod
@@ -92,12 +135,47 @@ class ScanConfig(BaseModel):
 
 
 class LLMConfig(BaseModel):
-    """Accepted now, unused until Phase 4."""
-
     provider: str = "ollama"
     model: str = "unset"
     base_url: str = "http://localhost:11434"
     temperature: float = 0.0
+    timeout: float = 60.0
+    """Per-HTTP-call timeout (seconds) for each `/api/generate` request to
+    Ollama — app/llm/ollama_provider.py's OllamaProvider can make up to
+    `1 + max_repair_attempts` of these per endpoint/parameter classified.
+    Separate from, and smaller than, `scan classify`'s overall subprocess
+    budget (app/dashboard/quickscan.py's STAGE_TIMEOUTS, 1800s by default for
+    quick-scan) — this bounds one model call, not the whole classify stage.
+    Was hardcoded to 30.0 with no way to configure it until this was raised
+    to a default of 60.0 and exposed here: 30s is routinely too short for a
+    CPU-bound local model doing structured-JSON generation, which silently
+    produced a classify stage that was almost entirely `source="fallback"`
+    (one lucky fast call succeeding, everything else timing out) even though
+    Ollama itself was reachable and working — confirmed from a real quick-scan
+    run. Raise this further (e.g. 120-180) for a larger local model or
+    weaker hardware."""
+    classify_enabled: bool = False
+    """Whether `scan classify` attempts AI classification at all. Defaults to
+    OFF — found, across several real quick-scan reports in one session, to be
+    slow and unreliable even after raising timeouts (app/config/settings.py's
+    `timeout` above) and capping item count
+    (app/dashboard/quickscan.py's DEFAULT_QUICKSCAN_CLASSIFY_MAX_ITEMS), AND,
+    per docs/ollama.md, its output (risk_score/recommended_tests) isn't
+    currently consumed by anything downstream — mode-gating and parameter-name
+    heuristics decide what actually runs, independent of classification
+    succeeding or failing. 0.18.0 added a strictly better-fitting use of the
+    same reasoning engine instead: `scan report`'s post-scan analysis, ONE
+    call over already-verified findings rather than up to 25 speculative calls
+    over undiscovered endpoints (see docs/ollama.md's "Post-scan analysis"
+    section for the full reasoning).
+
+    When False (the default), `scan classify` never constructs an
+    OllamaProvider or attempts a network call at all — every
+    endpoint/parameter goes straight to fallback/heuristic classification,
+    same shape of output, just source="fallback" for all of it, and the
+    stage completes in roughly the time crawling/discovery takes, not
+    minutes. Set to True to opt back in — the capability is fully intact,
+    just off by default."""
 
 
 class SentinelConfig(BaseSettings):

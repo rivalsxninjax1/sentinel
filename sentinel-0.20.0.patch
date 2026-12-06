@@ -1,0 +1,1427 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 9f8e33f..036b699 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -3,10 +3,34 @@
+ All notable changes to this project are documented here.
+ Format loosely follows Keep a Changelog; versions are pre-1.0 during phased development.
+ 
+-# Changelog
++## [0.20.0] - Phase 9c: tech-version advisories + subdomain candidates; non-default port fix
++### Fixed
++- **Non-default ports were dropped from stored hosts.** `httpx.URL(...).host`
++  has no port, so a target on `localhost:8080` was stored as `localhost` and
++  host-level scanners (security headers, CORS, information exposure, JWT)
++  probed port 80/443 instead of the real origin. New
++  `app.discovery.url_normalizer.host_key()` keeps non-default ports; used by
++  `scan crawl`, `scan discover-js` and the crawler. Scope matching is
++  unchanged (hostname only).
++- `oob listen` help text no longer says "Phase 12".
+ 
+-All notable changes to this project are documented here.
+-Format loosely follows Keep a Changelog; versions are pre-1.0 during phased development.
++### Added
++- `app/intelligence/advisories.py` — offline, curated end-of-life /
++  unmaintained-version rules (PHP < 8.2, Apache < 2.4, nginx < 1.22, IIS < 10,
++  Drupal < 10) applied to already-fingerprinted technologies during
++  `scan test`. Findings use class `outdated_component` (CWE-1104), severity
++  capped at medium, confidence capped at medium, and say explicitly that a
++  banner is not proof (distro backports). No CVE lookups, no network.
++- `app/discovery/subdomains.py` + `scan subdomains` / `scan subdomains-review`:
++  passive certificate-transparency (crt.sh) and optional DNS wordlist
++  discovery, wildcard-DNS detection, new `subdomain_candidates` table.
++  Candidates are never scanned and never added to scope; approving one prints
++  the `target.scope.allow` line for the operator to add themselves.
++- Tests: 40 new (496 total).
++
++### Not done / limitations
++- Advisory table is small and hand-maintained; it is not a vulnerability
++  database. Subdomain commands are CLI-only (not in the dashboard).
+ 
+ ## [0.19.0] - Full feature testing from the dashboard — no CLI required
+ Direct operator request: "make all the changes in dashboard so I can test
+diff --git a/app/cli/main.py b/app/cli/main.py
+index 514f7ea..2e6c6c4 100644
+--- a/app/cli/main.py
++++ b/app/cli/main.py
+@@ -45,7 +45,15 @@ from app.oob.client import OOBClient
+ from app.oob.listener import OOBListener
+ from app.crawler.browser import BrowserDiscovery, BrowserEngine, BrowserUnavailable
+ from app.crawler.crawler import Crawler
++from app.discovery.subdomains import (
++    SubdomainError,
++    derive_roots,
++    enumerate_subdomains,
++    validate_domain,
++)
++from app.discovery.url_normalizer import host_key
+ from app.intelligence.javascript import JSExtractionResult, extract_from_js
++from app.intelligence.advisories import advisories_to_findings
+ from app.intelligence.secrets import SecretMatch, scan_js_for_secrets
+ from app.intelligence.reasoning import SecurityReasoningEngine
+ from app.llm.ollama_provider import OllamaProvider
+@@ -61,6 +69,7 @@ from app.storage.repository import (
+     IntelligenceRepository,
+     ScanRepository,
+     ScannerCoverageRepository,
++    SubdomainRepository,
+     TargetRepository,
+ )
+ from app.tools.models import NormalizedFinding
+@@ -230,7 +239,7 @@ def scan_crawl(
+             target = await targets.get(scan_record.target_id)
+ 
+             for page in summary.pages:
+-                hostname = httpx.URL(page.url).host
++                hostname = host_key(page.url)
+                 host = await attack_surface.get_or_create_host(target.id, hostname, scan_id)
+ 
+                 path = httpx.URL(page.url).path or "/"
+@@ -390,7 +399,7 @@ def scan_discover_js(
+             attack_surface = AttackSurfaceRepository(session)
+ 
+             for source_url, result in js_results:
+-                hostname = httpx.URL(source_url).host
++                hostname = host_key(source_url)
+                 host = await attack_surface.get_or_create_host(target_id, hostname, scan_id)
+ 
+                 for route in result.routes:
+@@ -413,7 +422,7 @@ def scan_discover_js(
+                 matching = next((r for u, r in js_results if u == script_url), None)
+                 if matching is None:
+                     continue  # not actually fetched (e.g. out of scope, or fetch failed)
+-                hostname = httpx.URL(script_url).host
++                hostname = host_key(script_url)
+                 host = await attack_surface.get_or_create_host(target_id, hostname, scan_id)
+                 has_map = bool(matching.source_map_url)
+                 map_url = urljoin(script_url, matching.source_map_url) if has_map else None
+@@ -422,7 +431,7 @@ def scan_discover_js(
+                 )
+ 
+             for seed_url, discovery in browser_discoveries:
+-                hostname = httpx.URL(seed_url).host
++                hostname = host_key(seed_url)
+                 host = await attack_surface.get_or_create_host(target_id, hostname, scan_id)
+                 for req_url in discovery.requests_in_scope:
+                     req_path = httpx.URL(req_url).path or "/"
+@@ -432,7 +441,7 @@ def scan_discover_js(
+ 
+             findings_repo = FindingsRepository(session)
+             for source_url, secret_matches in secret_results:
+-                hostname = httpx.URL(source_url).host
++                hostname = host_key(source_url)
+                 host = await attack_surface.get_or_create_host(target_id, hostname, scan_id)
+                 source_path = httpx.URL(source_url).path or "/"
+                 endpoint = await attack_surface.get_or_create_endpoint(
+@@ -765,6 +774,14 @@ def scan_test(
+ 
+                 for host in hosts:
+                     host_root = f"{default_scheme}://{host.hostname}/"
++                    # Phase 9c: version advisories from technologies the crawl
++                    # already fingerprinted — offline, no extra requests.
++                    stored_technologies = await attack_surface.list_technologies_for_host(host.id)
++                    for advisory_finding in advisories_to_findings(
++                        host_root,
++                        [(t.name, t.version, t.confidence, t.source) for t in stored_technologies],
++                    ):
++                        findings_to_persist.append((None, None, advisory_finding, host))
+                     host_result = await orchestrator.run_host_level(host_root, http_client)
+                     total_scanners_run += host_result.scanners_run
+                     total_scanners_skipped += host_result.scanners_skipped_mode
+@@ -1362,6 +1379,135 @@ def scan_quickstart(
+     asyncio.run(_run())
+ 
+ 
++@scan_app.command("subdomains")
++def scan_subdomains(
++    scan_id: str,
++    config: str = typer.Option(..., "--config", "-c"),
++    domain: str = typer.Option(
++        None,
++        "--domain",
++        help="Domain to enumerate. Must equal, contain, or sit under a host already in "
++        "target.scope.allow. Defaults to each in-scope host.",
++    ),
++    passive: bool = typer.Option(
++        True, "--passive/--no-passive",
++        help="Query certificate-transparency logs (crt.sh). Contacts crt.sh, never the target.",
++    ),
++    brute: bool = typer.Option(
++        False, "--brute/--no-brute",
++        help="Also resolve ~55 common labels via DNS. Sends DNS queries only, no HTTP.",
++    ),
++) -> None:
++    """Phase 9c — discover subdomain CANDIDATES and store them for review.
++
++    Nothing discovered here is added to scope or scanned. Review with
++    `scan subdomains-review`, then add approved hosts to target.scope.allow in your
++    config yourself — SENTINEL never edits scope on your behalf."""
++    cfg = _load_config(config)
++    configure_logging(cfg.log_level)
++    scope = ScopeEngine(allow=cfg.target.scope.allow, deny=cfg.target.scope.deny)
++
++    try:
++        roots = [validate_domain(domain, cfg.target.scope.allow)] if domain else derive_roots(
++            cfg.target.scope.allow
++        )
++    except SubdomainError as exc:
++        typer.echo(str(exc), err=True)
++        raise typer.Exit(code=1)
++    if not roots:
++        typer.echo("No enumerable domain in target.scope.allow; pass --domain.", err=True)
++        raise typer.Exit(code=1)
++    if not passive and not brute:
++        typer.echo("Nothing to do: enable --passive and/or --brute.", err=True)
++        raise typer.Exit(code=1)
++    if passive:
++        typer.echo("Note: passive mode sends the domain name to crt.sh (third party).")
++
++    async def _run() -> None:
++        engine = get_engine(cfg.storage_path)
++        await init_db(engine)
++        session_factory = make_session_factory(engine)
++
++        async with session_scope(session_factory) as session:
++            scan_record = await ScanRepository(session).get(scan_id)
++            if scan_record is None:
++                typer.echo(f"No such scan: {scan_id}", err=True)
++                raise typer.Exit(code=1)
++            target_id = scan_record.target_id
++
++        total = 0
++        for root in roots:
++            notes: list[str] = []
++            results = await enumerate_subdomains(root, passive=passive, brute=brute, notes=notes)
++            for note in notes:
++                typer.echo(f"  [!] {note}")
++            async with session_scope(session_factory) as session:
++                repo = SubdomainRepository(session)
++                for result in results:
++                    in_scope = scope.check(f"https://{result.hostname}/").allowed
++                    await repo.upsert(
++                        target_id, scan_id, result.hostname,
++                        sorted(result.sources), result.ips, in_scope,
++                    )
++            live = sum(1 for r in results if r.ips)
++            typer.echo(f"{root}: {len(results)} candidate(s), {live} resolving.")
++            total += len(results)
++
++        async with session_scope(session_factory) as session:
++            candidates = await SubdomainRepository(session).list_for_target(target_id)
++        typer.echo(f"\n{total} found this run; {len(candidates)} stored for this target:")
++        for c in candidates:
++            ips = ",".join(c.resolved_ips) if c.resolved_ips else "no DNS answer"
++            scope_flag = "in scope" if c.in_scope else "NOT in scope"
++            typer.echo(f"  {c.hostname:40s} {c.status:9s} {scope_flag:13s} {ips}  [{'+'.join(c.sources)}]")
++        typer.echo(
++            "\nNone of these are scanned. To review: scan subdomains-review "
++            f"{scan_id} HOST... --approve|--reject --config {config}"
++        )
++
++    asyncio.run(_run())
++
++
++@scan_app.command("subdomains-review")
++def scan_subdomains_review(
++    scan_id: str,
++    hosts: list[str] = typer.Argument(..., help="Candidate hostname(s) to mark."),
++    config: str = typer.Option(..., "--config", "-c"),
++    approve: bool = typer.Option(True, "--approve/--reject"),
++) -> None:
++    """Record your decision on discovered subdomains.
++
++    Approving does NOT change scope. It prints the `target.scope.allow` lines to add
++    to your config; only after you add them will any scanner touch those hosts."""
++    cfg = _load_config(config)
++    configure_logging(cfg.log_level)
++    status = "approved" if approve else "rejected"
++
++    async def _run() -> None:
++        engine = get_engine(cfg.storage_path)
++        await init_db(engine)
++        session_factory = make_session_factory(engine)
++        changed: list[str] = []
++        async with session_scope(session_factory) as session:
++            scan_record = await ScanRepository(session).get(scan_id)
++            if scan_record is None:
++                typer.echo(f"No such scan: {scan_id}", err=True)
++                raise typer.Exit(code=1)
++            repo = SubdomainRepository(session)
++            for host in hosts:
++                if await repo.set_status(scan_record.target_id, host, status):
++                    changed.append(host.lower())
++                else:
++                    typer.echo(f"  [!] not a stored candidate: {host}", err=True)
++        typer.echo(f"Marked {len(changed)} host(s) {status}.")
++        if approve and changed:
++            typer.echo("\nTo make them scannable, add to target.scope.allow in your config:")
++            for host in changed:
++                typer.echo(f'    - "{host}"')
++
++    asyncio.run(_run())
++
++
+ @tools_app.command("list")
+ def tools_list() -> None:
+     """Phase 5 — Tool Orchestration: show every registered external tool adapter,
+@@ -1433,7 +1579,7 @@ def oob_listen(
+     port: int = typer.Option(8888, help="Port to listen on."),
+     storage_path: str = typer.Option(..., "--storage-path", help="Same storage_path your scan's config uses."),
+ ) -> None:
+-    """Phase 12 — OOB callback system: runs a standalone listener that logs any
++    """OOB callback system: runs a standalone listener that logs any
+     inbound HTTP request whose path matches /oob/<correlation_id>. Run this in
+     its own terminal/session BEFORE starting a scan with target.oob.enabled set —
+     it must stay running for the duration of any OOB-confirmed check.
+diff --git a/app/crawler/crawler.py b/app/crawler/crawler.py
+index 072ab33..275e3a7 100644
+--- a/app/crawler/crawler.py
++++ b/app/crawler/crawler.py
+@@ -17,7 +17,7 @@ from app.core.http_client import SentinelHTTPClient
+ from app.core.logging import get_logger
+ from app.crawler.html_parser import extract
+ from app.crawler.models import PageExtraction
+-from app.discovery.url_normalizer import normalize
++from app.discovery.url_normalizer import normalize, host_key
+ from app.intelligence.technology import TechnologyDetection, TechnologyFingerprinter
+ from app.scope.engine import ScopeViolation
+ 
+@@ -73,7 +73,7 @@ class Crawler:
+ 
+             summary.visited_count += 1
+ 
+-            hostname = httpx.URL(url).host
++            hostname = host_key(url)
+             detections = self._fingerprinter.detect(response)
+             if detections:
+                 existing = summary.technologies_by_host.setdefault(hostname, [])
+diff --git a/app/discovery/subdomains.py b/app/discovery/subdomains.py
+new file mode 100644
+index 0000000..bd5bdff
+--- /dev/null
++++ b/app/discovery/subdomains.py
+@@ -0,0 +1,219 @@
++"""Subdomain discovery (Phase 9c).
++
++Produces *candidates* only. Nothing here widens scope: ScopeEngine is built from
++the operator's config file, and a discovered name is not testable until the
++operator adds it to `target.scope.allow` themselves (the CLI prints the snippet).
++
++Sources, both optional:
++  * passive — certificate-transparency names from crt.sh. Contacts crt.sh (a
++    third party), never the target. It does disclose the domain you are
++    researching to crt.sh, which is why the CLI announces it.
++  * dns wordlist — a small built-in list of common labels resolved via the
++    system resolver. Sends DNS queries about the target's names; sends no
++    traffic to target web servers. Wildcard DNS is detected and the brute-force
++    results discarded when every name resolves.
++
++Both network touch points are injectable (`client`, `resolver`) so the whole
++module is testable offline.
++"""
++
++from __future__ import annotations
++
++import asyncio
++import re
++import secrets
++import socket
++from collections.abc import Awaitable, Callable
++from dataclasses import dataclass, field
++from urllib.parse import urlparse
++
++import httpx
++
++Resolver = Callable[[str], Awaitable[list[str]]]
++
++MAX_PASSIVE_NAMES = 2000
++CRTSH_URL = "https://crt.sh/"
++
++COMMON_LABELS: tuple[str, ...] = (
++    "www", "mail", "webmail", "smtp", "imap", "pop", "ftp", "sftp", "ns1", "ns2",
++    "api", "app", "apps", "admin", "portal", "dashboard", "dev", "test", "staging",
++    "stage", "qa", "uat", "beta", "demo", "old", "new", "intranet", "vpn", "remote",
++    "cdn", "static", "assets", "media", "img", "blog", "shop", "store", "support",
++    "help", "docs", "git", "gitlab", "jenkins", "ci", "grafana", "monitor", "status",
++    "auth", "sso", "login", "accounts", "db", "backup", "files", "m", "mobile",
++)
++
++# Not a full public-suffix list — just enough to stop `--domain edu.np` style
++# mistakes that would turn recon into a sweep of unrelated organisations.
++_PUBLIC_SUFFIXES = frozenset(
++    {
++        "com", "org", "net", "edu", "gov", "io", "co", "np", "uk", "in", "us",
++        "edu.np", "com.np", "org.np", "gov.np", "net.np", "co.uk", "org.uk",
++        "ac.uk", "gov.uk", "com.au", "co.in", "co.jp", "com.br",
++    }
++)
++
++_LABEL = re.compile(r"^(?!-)[a-z0-9-]{1,63}(?<!-)$")
++
++
++class SubdomainError(Exception):
++    """Operator-facing problem (bad --domain, passive source failure)."""
++
++
++@dataclass
++class SubdomainResult:
++    hostname: str
++    sources: set[str] = field(default_factory=set)
++    ips: list[str] = field(default_factory=list)
++
++
++def _allow_hosts(allow_rules: list[str]) -> list[str]:
++    hosts: list[str] = []
++    for rule in allow_rules:
++        if rule.startswith(("http://", "https://")):
++            host = urlparse(rule).hostname or ""
++        else:
++            host = rule
++        host = host.lower().removeprefix("*.").strip()
++        if host and "*" not in host:
++            hosts.append(host)
++    return hosts
++
++
++def derive_roots(allow_rules: list[str]) -> list[str]:
++    """Default enumeration roots: exactly the hosts the operator put in scope."""
++    seen: list[str] = []
++    for host in _allow_hosts(allow_rules):
++        if host not in seen and _is_domain_name(host):
++            seen.append(host)
++    return seen
++
++
++def _is_domain_name(host: str) -> bool:
++    labels = host.split(".")
++    return len(labels) >= 2 and all(_LABEL.match(label) for label in labels) and not host[-1].isdigit()
++
++
++def validate_domain(domain: str, allow_rules: list[str]) -> str:
++    """Return the cleaned domain, or raise SubdomainError. A domain is acceptable
++    only if it equals, is a parent of, or is a child of an in-scope host, and is
++    not a bare public suffix."""
++    cleaned = domain.strip().lower().removeprefix("*.").rstrip(".")
++    if not _is_domain_name(cleaned):
++        raise SubdomainError(f"{domain!r} is not a valid domain name.")
++    if cleaned in _PUBLIC_SUFFIXES:
++        raise SubdomainError(f"{cleaned!r} is a public suffix, not an organisation's domain.")
++    for host in _allow_hosts(allow_rules):
++        if cleaned == host or cleaned.endswith("." + host) or host.endswith("." + cleaned):
++            return cleaned
++    raise SubdomainError(
++        f"{cleaned!r} is unrelated to every host in target.scope.allow; refusing to "
++        "enumerate a domain you haven't put in scope."
++    )
++
++
++def clean_candidate(name: str, root: str) -> str | None:
++    """Lowercase, strip wildcard prefix, validate, and require it to sit under root."""
++    host = name.strip().lower().removeprefix("*.").rstrip(".")
++    if not host or " " in host or not _is_domain_name(host):
++        return None
++    if host != root and not host.endswith("." + root):
++        return None
++    return host
++
++
++async def default_resolver(hostname: str) -> list[str]:
++    loop = asyncio.get_running_loop()
++    try:
++        infos = await loop.getaddrinfo(hostname, None, type=socket.SOCK_STREAM)
++    except (socket.gaierror, UnicodeError, OSError):
++        return []
++    return sorted({info[4][0] for info in infos})
++
++
++async def collect_crtsh(
++    domain: str, client: httpx.AsyncClient, *, limit: int = MAX_PASSIVE_NAMES
++) -> set[str]:
++    try:
++        response = await client.get(CRTSH_URL, params={"q": f"%.{domain}", "output": "json"})
++        response.raise_for_status()
++        rows = response.json()
++    except (httpx.HTTPError, ValueError) as exc:
++        raise SubdomainError(f"crt.sh lookup failed: {exc}") from exc
++    if not isinstance(rows, list):
++        raise SubdomainError("crt.sh returned an unexpected response shape.")
++
++    names: set[str] = set()
++    for row in rows:
++        value = row.get("name_value", "") if isinstance(row, dict) else ""
++        for raw in str(value).splitlines():
++            candidate = clean_candidate(raw, domain)
++            if candidate:
++                names.add(candidate)
++            if len(names) >= limit:
++                return names
++    return names
++
++
++async def _resolve_all(
++    hosts: list[str], resolver: Resolver, concurrency: int
++) -> dict[str, list[str]]:
++    semaphore = asyncio.Semaphore(concurrency)
++
++    async def one(host: str) -> tuple[str, list[str]]:
++        async with semaphore:
++            return host, await resolver(host)
++
++    return dict(await asyncio.gather(*(one(h) for h in hosts)))
++
++
++async def enumerate_subdomains(
++    domain: str,
++    *,
++    passive: bool = True,
++    brute: bool = False,
++    client: httpx.AsyncClient | None = None,
++    resolver: Resolver = default_resolver,
++    concurrency: int = 10,
++    notes: list[str] | None = None,
++) -> list[SubdomainResult]:
++    """Enumerate candidates under `domain`. `notes` collects human-readable caveats
++    (wildcard DNS, passive failure) for the CLI to print."""
++    notes = notes if notes is not None else []
++    found: dict[str, SubdomainResult] = {}
++
++    def add(host: str, source: str) -> None:
++        found.setdefault(host, SubdomainResult(hostname=host)).sources.add(source)
++
++    if passive:
++        owns_client = client is None
++        http = client or httpx.AsyncClient(timeout=30.0)
++        try:
++            for name in await collect_crtsh(domain, http):
++                add(name, "crt.sh")
++        except SubdomainError as exc:
++            notes.append(str(exc))
++        finally:
++            if owns_client:
++                await http.aclose()
++
++    if brute:
++        probe = f"sentinel-{secrets.token_hex(6)}.{domain}"
++        wildcard = bool(await resolver(probe))
++        if wildcard:
++            notes.append(
++                f"{domain} answers DNS for random names (wildcard DNS) — "
++                "wordlist results discarded as meaningless."
++            )
++        else:
++            guesses = [f"{label}.{domain}" for label in COMMON_LABELS]
++            resolved = await _resolve_all(guesses, resolver, concurrency)
++            for host, ips in resolved.items():
++                if ips:
++                    add(host, "dns_wordlist")
++
++    # Resolve everything once so the operator can see which names are live.
++    ips_by_host = await _resolve_all(sorted(found), resolver, concurrency)
++    for host, result in found.items():
++        result.ips = ips_by_host.get(host, [])
++    return sorted(found.values(), key=lambda r: r.hostname)
+diff --git a/app/discovery/url_normalizer.py b/app/discovery/url_normalizer.py
+index 40b78f6..0300128 100644
+--- a/app/discovery/url_normalizer.py
++++ b/app/discovery/url_normalizer.py
+@@ -44,3 +44,22 @@ def endpoint_key(url: str) -> tuple[str, str]:
+     """Returns (hostname, path) — used for grouping normalized URLs under a Host."""
+     parsed = urlparse(normalize(url))
+     return parsed.hostname or "", parsed.path or "/"
++
++
++def host_key(url: str) -> str:
++    """Host identity used to key stored Host rows: lowercase hostname plus the port
++    when it is non-default (`localhost:8080`, `app.example.com`).
++
++    `httpx.URL(...).host` drops the port, so a target served on a non-standard port
++    was stored as a bare hostname and host-level scanners later probed the wrong
++    origin (port 80/443 instead of the real one). Scope matching is unaffected —
++    ScopeEngine compares `urlparse(url).hostname` only.
++    """
++    parsed = urlparse(url)
++    hostname = (parsed.hostname or "").lower()
++    if ":" in hostname:  # IPv6 literal
++        hostname = f"[{hostname}]"
++    port = parsed.port
++    if port is not None and _DEFAULT_PORTS.get(parsed.scheme.lower()) == port:
++        port = None
++    return hostname if port is None else f"{hostname}:{port}"
+diff --git a/app/intelligence/advisories.py b/app/intelligence/advisories.py
+new file mode 100644
+index 0000000..f271f03
+--- /dev/null
++++ b/app/intelligence/advisories.py
+@@ -0,0 +1,208 @@
++"""Technology-version advisories (Phase 9c).
++
++Given technologies SENTINEL already fingerprinted (name + version, from
++`app/intelligence/technology.py`), flag versions that are end-of-life or from a
++long-unmaintained branch.
++
++What this is NOT — stated plainly because it matters for how findings read:
++  * It is not a CVE database. There is no NVD/OSV lookup and no network access;
++    the rule table below is small, curated and offline.
++  * It never says a host is *vulnerable*, and it never suggests or runs an exploit.
++    "Unmaintained" means the vendor no longer publishes fixes, not that any
++    particular flaw is present or reachable.
++  * A version string is attacker-controllable and distro-patched builds (Debian,
++    RHEL, Ubuntu backport fixes without bumping the version) will be flagged
++    spuriously. Every advisory therefore carries `needs_manual_review`
++    semantics and a medium confidence at most.
++
++Add a rule by appending to `_RULES`; each rule is a pure predicate over a parsed
++version tuple, so rules are trivial to unit test.
++"""
++
++from __future__ import annotations
++
++import re
++from collections.abc import Callable
++from dataclasses import dataclass
++
++VersionTuple = tuple[int, ...]
++
++
++@dataclass(frozen=True)
++class TechAdvisory:
++    technology: str
++    version: str
++    severity: str  # "low" | "medium" — never higher: this is a hygiene signal
++    kind: str  # "end_of_life" | "unmaintained_branch"
++    title: str
++    detail: str
++    recommendation: str
++
++
++@dataclass(frozen=True)
++class _Rule:
++    technology: str  # matched case-insensitively against the detection name
++    applies: Callable[[VersionTuple], bool]
++    severity: str
++    kind: str
++    summary: str  # e.g. "PHP 8.1 and earlier are end-of-life"
++    recommendation: str
++
++
++def parse_version(raw: str | None) -> VersionTuple | None:
++    """'8.1.2' -> (8, 1, 2); '7.4.33-1+deb11u1' -> (7, 4, 33); junk -> None."""
++    if not raw:
++        return None
++    match = re.match(r"^\s*v?(\d+(?:\.\d+){0,3})", raw)
++    if not match:
++        return None
++    return tuple(int(p) for p in match.group(1).split("."))
++
++
++def _lt(*bound: int) -> Callable[[VersionTuple], bool]:
++    return lambda v: v < bound
++
++
++_RULES: list[_Rule] = [
++    _Rule(
++        "PHP",
++        _lt(8, 2),
++        "medium",
++        "end_of_life",
++        "PHP releases before 8.2 no longer receive security fixes upstream "
++        "(8.1 reached end of life on 2025-12-31)",
++        "Upgrade to a PHP branch that is still in upstream security support "
++        "(see https://www.php.net/supported-versions.php).",
++    ),
++    _Rule(
++        "Apache",
++        _lt(2, 4),
++        "medium",
++        "end_of_life",
++        "Apache httpd 2.2 and earlier are end-of-life (2.2 ended 2017-12-31)",
++        "Upgrade to a maintained Apache httpd 2.4.x release.",
++    ),
++    _Rule(
++        "Nginx",
++        _lt(1, 22),
++        "low",
++        "unmaintained_branch",
++        "This nginx release is several years old; nginx.org only patches "
++        "current branches",
++        "Upgrade to the current nginx stable or mainline release.",
++    ),
++    _Rule(
++        "Microsoft-IIS",
++        _lt(10, 0),
++        "medium",
++        "end_of_life",
++        "IIS before 10.0 ships with Windows Server releases that are out of "
++        "Microsoft support (IIS 8.5 / Server 2012 R2 ended 2023-10-10)",
++        "Move to a supported Windows Server release (IIS 10.0 or later).",
++    ),
++]
++
++# Drupal's generator meta tag carries the major version in the *name* ("Drupal 7
++# (https://www.drupal.org)"), not in a separate version field.
++_DRUPAL_NAME_VERSION = re.compile(r"^drupal\s+(\d+)", re.IGNORECASE)
++
++
++def _drupal_major(name: str, version: str | None) -> int | None:
++    parsed = parse_version(version)
++    if parsed:
++        return parsed[0]
++    match = _DRUPAL_NAME_VERSION.match(name.strip())
++    return int(match.group(1)) if match else None
++
++
++def evaluate_technology(name: str, version: str | None) -> list[TechAdvisory]:
++    """Return advisories for one detected technology. Empty list if the version is
++    unknown/unparseable (we never guess) or no rule applies."""
++    advisories: list[TechAdvisory] = []
++
++    if name.strip().lower().startswith("drupal"):
++        major = _drupal_major(name, version)
++        if major is not None and major < 10:
++            advisories.append(
++                TechAdvisory(
++                    technology="Drupal",
++                    version=str(major),
++                    severity="medium",
++                    kind="end_of_life",
++                    title=f"Drupal {major} is end-of-life",
++                    detail=(
++                        f"Drupal {major} no longer receives security releases "
++                        "(Drupal 7 ended 2025-01-05; 8 and 9 ended earlier)."
++                    ),
++                    recommendation="Migrate to a supported Drupal release.",
++                )
++            )
++        return advisories
++
++    parsed = parse_version(version)
++    if parsed is None:
++        return advisories
++
++    for rule in _RULES:
++        if rule.technology.lower() != name.strip().lower():
++            continue
++        if rule.applies(parsed):
++            version_text = ".".join(str(p) for p in parsed)
++            advisories.append(
++                TechAdvisory(
++                    technology=rule.technology,
++                    version=version_text,
++                    severity=rule.severity,
++                    kind=rule.kind,
++                    title=f"{rule.technology} {version_text} appears to be {_kind_phrase(rule.kind)}",
++                    detail=(
++                        f"{rule.summary}. Detected version string: {version_text}. "
++                        "This is based on a version banner only; distribution "
++                        "packages often backport fixes without changing it."
++                    ),
++                    recommendation=rule.recommendation,
++                )
++            )
++    return advisories
++
++
++def _kind_phrase(kind: str) -> str:
++    return "end-of-life" if kind == "end_of_life" else "an unmaintained release"
++
++
++def advisories_to_findings(host_url: str, detections: list[tuple[str, str | None, str, str]]):
++    """Turn detections (name, version, confidence, source) for one host into
++    NormalizedFindings. Confidence is capped at "medium": a banner is not proof.
++    Low-confidence detections (e.g. a guessed cookie signature) stay "low"."""
++    from app.tools.models import NormalizedFinding  # local: keep module import-light
++
++    findings = []
++    seen: set[tuple[str, str]] = set()
++    for name, version, detection_confidence, source in detections:
++        for adv in evaluate_technology(name, version):
++            key = (adv.technology, adv.version)
++            if key in seen:
++                continue
++            seen.add(key)
++            confidence = "medium" if detection_confidence == "high" else "low"
++            findings.append(
++                NormalizedFinding(
++                    tool_name="tech_advisory",
++                    tool_version=None,
++                    title=adv.title,
++                    severity=adv.severity,
++                    matched_endpoint=host_url,
++                    raw_output=(
++                        f"{adv.detail} Detection source: {source}. "
++                        f"Recommendation: {adv.recommendation}"
++                    ),
++                    metadata={
++                        "vulnerability_class": "outdated_component",
++                        "confidence": confidence,
++                        "advisory_kind": adv.kind,
++                        "technology": adv.technology,
++                        "detected_version": adv.version,
++                    },
++                )
++            )
++    return findings
+diff --git a/app/reporting/knowledge_base.py b/app/reporting/knowledge_base.py
+index 8523137..50ad442 100644
+--- a/app/reporting/knowledge_base.py
++++ b/app/reporting/knowledge_base.py
+@@ -205,6 +205,17 @@ _KNOWLEDGE_BASE: dict[str, KnowledgeBaseEntry] = {
+         "a signed token in the connection URL or an auth cookie) if the endpoint "
+         "isn't intentionally public.",
+     ),
++    "outdated_component": KnowledgeBaseEntry(
++        cwe_id="CWE-1104",
++        cwe_name="Use of Unmaintained Third Party Components",
++        impact="Software that no longer receives vendor security fixes accumulates "
++        "publicly known weaknesses over time. This finding is based on a version "
++        "banner only: it does not show that any specific flaw is present or "
++        "reachable, and patched distribution builds can report an old version.",
++        remediation="Confirm the real patch level (package changelog, vendor "
++        "advisory), then upgrade to a release that is still in upstream security "
++        "support and stop advertising exact versions in response headers.",
++    ),
+     "http_method_enumeration": KnowledgeBaseEntry(
+         cwe_id="CWE-650",
+         cwe_name="Trusting HTTP Permission Methods on the Server Side",
+diff --git a/app/storage/models.py b/app/storage/models.py
+index 301106d..993421a 100644
+--- a/app/storage/models.py
++++ b/app/storage/models.py
+@@ -12,7 +12,7 @@ from __future__ import annotations
+ import uuid
+ from datetime import UTC, datetime
+ 
+-from sqlalchemy import JSON, DateTime, ForeignKey, String
++from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, String
+ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+ 
+ 
+@@ -275,3 +275,27 @@ class ScannerCoverage(Base):
+     # statuses in scan test's CLI coverage summary and docs/scanners.md exactly.
+     status: Mapped[str] = mapped_column(String(32), nullable=False)
+     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
++
++
++class SubdomainCandidate(Base):
++    """A subdomain discovered by `scan subdomains` (Phase 9c).
++
++    A *candidate* is not in scope. Scope comes only from the operator's config;
++    `status` records the operator's review decision ("candidate" -> "approved" or
++    "rejected") so that a later scan/report can show what was found and what was
++    decided. Approving never edits scope. New table (not a column) for the same
++    no-migration-framework reason documented on ScannerCoverage.
++    """
++
++    __tablename__ = "subdomain_candidates"
++
++    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
++    target_id: Mapped[str] = mapped_column(ForeignKey("targets.id"), nullable=False)
++    scan_id: Mapped[str] = mapped_column(ForeignKey("scans.id"), nullable=False)
++    hostname: Mapped[str] = mapped_column(String(255), nullable=False)
++    sources: Mapped[list] = mapped_column(JSON, default=list)
++    resolved_ips: Mapped[list] = mapped_column(JSON, default=list)
++    in_scope: Mapped[bool] = mapped_column(Boolean, default=False)
++    status: Mapped[str] = mapped_column(String(16), default="candidate")
++    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
++
+diff --git a/app/storage/repository.py b/app/storage/repository.py
+index 34fc0e6..0aefdc2 100644
+--- a/app/storage/repository.py
++++ b/app/storage/repository.py
+@@ -27,6 +27,7 @@ from app.storage.models import (
+     OOBCorrelation,
+     OOBInteraction,
+     ScannerCoverage,
++    SubdomainCandidate,
+ )
+ 
+ 
+@@ -543,3 +544,71 @@ class ScannerCoverageRepository:
+             .order_by(ScannerCoverage.scanner_name)
+         )
+         return list(result.scalars().all())
++
++
++class SubdomainRepository:
++    """Persists subdomain candidates and the operator's review decision. Approving
++    a candidate records intent only — it never touches scope (see
++    app/discovery/subdomains.py)."""
++
++    def __init__(self, session: AsyncSession) -> None:
++        self._session = session
++
++    async def upsert(
++        self,
++        target_id: str,
++        scan_id: str,
++        hostname: str,
++        sources: list[str],
++        resolved_ips: list[str],
++        in_scope: bool,
++    ) -> SubdomainCandidate:
++        result = await self._session.execute(
++            select(SubdomainCandidate).where(
++                SubdomainCandidate.target_id == target_id,
++                SubdomainCandidate.hostname == hostname,
++            )
++        )
++        record = result.scalar_one_or_none()
++        if record is None:
++            record = SubdomainCandidate(
++                target_id=target_id,
++                scan_id=scan_id,
++                hostname=hostname,
++                sources=sorted(set(sources)),
++                resolved_ips=list(resolved_ips),
++                in_scope=in_scope,
++            )
++            self._session.add(record)
++        else:
++            # Re-discovery refreshes facts but never resets the operator's decision.
++            record.sources = sorted(set(record.sources or []) | set(sources))
++            record.resolved_ips = list(resolved_ips)
++            record.in_scope = in_scope
++        await self._session.flush()
++        return record
++
++    async def list_for_target(self, target_id: str) -> list[SubdomainCandidate]:
++        result = await self._session.execute(
++            select(SubdomainCandidate)
++            .where(SubdomainCandidate.target_id == target_id)
++            .order_by(SubdomainCandidate.hostname)
++        )
++        return list(result.scalars().all())
++
++    async def set_status(self, target_id: str, hostname: str, status: str) -> bool:
++        if status not in {"candidate", "approved", "rejected"}:
++            raise ValueError(f"invalid status: {status!r}")
++        result = await self._session.execute(
++            select(SubdomainCandidate).where(
++                SubdomainCandidate.target_id == target_id,
++                SubdomainCandidate.hostname == hostname.lower(),
++            )
++        )
++        record = result.scalar_one_or_none()
++        if record is None:
++            return False
++        record.status = status
++        await self._session.flush()
++        return True
++
+diff --git a/app/verification/engine.py b/app/verification/engine.py
+index 1d5bfbb..6b83c2b 100644
+--- a/app/verification/engine.py
++++ b/app/verification/engine.py
+@@ -69,6 +69,7 @@ _MANUAL_REVIEW_CLASSES = {
+     "websocket_authorization",
+     "graphql_introspection",
+     "csrf",
++    "outdated_component",
+ }
+ 
+ 
+diff --git a/docs/development.md b/docs/development.md
+index 97c0624..5aef23a 100644
+--- a/docs/development.md
++++ b/docs/development.md
+@@ -37,8 +37,8 @@ they don't displace Phase 12 (still pending — see below):
+ | 9b | Role-swap authorization (`app/scanners/role_swap_authorization.py`) + race condition detection (`app/scanners/race_condition.py`) | ✅ |
+ | — | `sentinel scan quickstart <url>` CLI command — full pipeline from one command | ✅ |
+ | — | Dashboard usability pass — hero "paste a URL" UI, live polling progress bar (`app/dashboard/progress_store.py`) | ✅ |
+-| 9c | Subdomain enumeration + tech-version advisory flagging | ⏳ next |
+-| 12 | Research / Advanced Intelligence (attack-surface graph, adaptive test prioritization, cross-endpoint correlation, scan history comparison/regression detection) | ⏳ pending, after 9c |
++| 9c | Subdomain enumeration + tech-version advisory flagging | ✅ v0.20.0 |
++| 12 | Research / Advanced Intelligence (attack-surface graph, adaptive test prioritization, cross-endpoint correlation, scan history comparison/regression detection) | ⏳ next |
+ 
+ Current scanner count: 21 (`app/scanners/registry.py`'s `build_default_scanners()`).
+ Current test count: see `CHANGELOG.md`'s most recent entry for the exact
+diff --git a/docs/scanners.md b/docs/scanners.md
+index cda9976..1d82ec4 100644
+--- a/docs/scanners.md
++++ b/docs/scanners.md
+@@ -284,6 +284,47 @@ when it does fire, since a genuine race condition on a money/inventory/vote-
+ shaped endpoint is a serious business-logic bug regardless of the low
+ detection confidence. Requires ACTIVE mode.
+ 
++## Technology-version advisories (Phase 9c)
++
++`scan test` evaluates the technologies the crawl already fingerprinted
++(`app/intelligence/advisories.py`) and records an `outdated_component` finding
++when a *detected version* is end-of-life or from a long-unmaintained branch.
++
++| Technology | Flagged when | Severity |
++| --- | --- | --- |
++| PHP | < 8.2 | medium |
++| Apache httpd | < 2.4 | medium |
++| nginx | < 1.22 | low |
++| Microsoft-IIS | < 10.0 | medium |
++| Drupal | major < 10 | medium |
++
++What it deliberately does not do: no CVE/NVD lookup, no network access, no
++claim that anything is *vulnerable*, no exploit suggestions. A version banner
++is attacker-controllable and distro packages backport fixes without changing
++it, so these findings are `needs_manual_review`, severity-capped at medium and
++confidence-capped at medium. Extend by appending a rule to `_RULES`.
++
++## Subdomain discovery (Phase 9c)
++
++```bash
++sentinel scan subdomains SCAN_ID --config my.yaml                 # passive (crt.sh)
++sentinel scan subdomains SCAN_ID --config my.yaml --brute         # + DNS wordlist
++sentinel scan subdomains SCAN_ID --config my.yaml --domain example.com
++sentinel scan subdomains-review SCAN_ID dev.example.com --config my.yaml          # approve
++sentinel scan subdomains-review SCAN_ID old.example.com --reject --config my.yaml
++```
++
++- Results are **candidates**. Nothing discovered is scanned or added to scope;
++  approving prints the `target.scope.allow` line for you to add by hand.
++- `--domain` must equal, contain, or sit under a host already in
++  `target.scope.allow`, and may not be a bare public suffix (the built-in suffix
++  list is small, not the full public-suffix list).
++- Passive mode sends the domain name to crt.sh (third party), never to the
++  target. `--brute` sends DNS queries only (~55 labels); wildcard DNS is
++  detected and the results discarded. No HTTP traffic goes to the target.
++- crt.sh is occasionally slow or returns errors; that is reported as a note, not
++  a crash.
++
+ ## Verifying scanner coverage against a real target
+ 
+ `scan test`'s terminal output ends with a per-scanner coverage summary,
+diff --git a/pyproject.toml b/pyproject.toml
+index 2e814cf..58f2b4a 100644
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -1,6 +1,6 @@
+ [project]
+ name = "sentinel"
+-version = "0.19.0"
++version = "0.20.0"
+ description = "AI-assisted context-aware web application security testing and vulnerability verification platform (authorized use only)."
+ readme = "README.md"
+ requires-python = ">=3.11"
+diff --git a/tests/test_advisories.py b/tests/test_advisories.py
+new file mode 100644
+index 0000000..bd4484b
+--- /dev/null
++++ b/tests/test_advisories.py
+@@ -0,0 +1,101 @@
++import pytest
++
++from app.intelligence.advisories import (
++    advisories_to_findings,
++    evaluate_technology,
++    parse_version,
++)
++from app.reporting.knowledge_base import get_knowledge
++
++
++@pytest.mark.parametrize(
++    "raw,expected",
++    [
++        ("8.1.2", (8, 1, 2)),
++        ("7.4.33-1+deb11u1", (7, 4, 33)),
++        ("v1.18.0", (1, 18, 0)),
++        ("2.4", (2, 4)),
++        ("", None),
++        (None, None),
++        ("banana", None),
++    ],
++)
++def test_parse_version(raw, expected):
++    assert parse_version(raw) == expected
++
++
++def test_old_php_is_flagged_end_of_life():
++    advisories = evaluate_technology("PHP", "7.4.33")
++    assert len(advisories) == 1
++    assert advisories[0].kind == "end_of_life"
++    assert advisories[0].severity == "medium"
++
++
++def test_supported_php_not_flagged():
++    assert evaluate_technology("PHP", "8.3.1") == []
++
++
++def test_php_8_1_boundary():
++    assert evaluate_technology("PHP", "8.1.99")
++    assert evaluate_technology("PHP", "8.2.0") == []
++
++
++def test_apache_2_2_flagged_2_4_not():
++    assert evaluate_technology("Apache", "2.2.34")
++    assert evaluate_technology("Apache", "2.4.58") == []
++
++
++def test_nginx_old_is_low_severity_only():
++    advisories = evaluate_technology("Nginx", "1.14.0")
++    assert [a.severity for a in advisories] == ["low"]
++    assert evaluate_technology("Nginx", "1.26.2") == []
++
++
++def test_iis_before_10_flagged():
++    assert evaluate_technology("Microsoft-IIS", "7.5")
++    assert evaluate_technology("Microsoft-IIS", "10.0") == []
++
++
++def test_drupal_major_from_generator_name():
++    advisories = evaluate_technology("Drupal 7 (https://www.drupal.org)", None)
++    assert advisories and advisories[0].technology == "Drupal"
++    assert evaluate_technology("Drupal 10 (https://www.drupal.org)", None) == []
++
++
++def test_unknown_or_missing_version_never_guessed():
++    assert evaluate_technology("PHP", None) == []
++    assert evaluate_technology("PHP", "weird") == []
++    assert evaluate_technology("SomethingElse", "1.0") == []
++
++
++def test_findings_cap_confidence_and_never_claim_vulnerable():
++    findings = advisories_to_findings(
++        "https://app.example.com/",
++        [("PHP", "7.4.33", "high", "header:x-powered-by")],
++    )
++    assert len(findings) == 1
++    f = findings[0]
++    assert f.tool_name == "tech_advisory"
++    assert f.metadata["vulnerability_class"] == "outdated_component"
++    assert f.metadata["confidence"] == "medium"  # high detection -> medium finding, never above
++    assert f.severity in {"low", "medium"}
++    assert "vulnerable" not in f.title.lower()
++    assert "backport" in f.raw_output
++
++
++def test_low_confidence_detection_stays_low():
++    findings = advisories_to_findings("https://x/", [("PHP", "5.6.0", "low", "cookie:PHPSESSID")])
++    assert findings[0].metadata["confidence"] == "low"
++
++
++def test_duplicate_detections_deduplicated():
++    findings = advisories_to_findings(
++        "https://x/",
++        [("PHP", "7.4.1", "high", "header:server"), ("PHP", "7.4.1", "high", "header:x-powered-by")],
++    )
++    assert len(findings) == 1
++
++
++def test_knowledge_base_has_outdated_component():
++    entry = get_knowledge("outdated_component")
++    assert entry is not None and entry.cwe_id == "CWE-1104"
+diff --git a/tests/test_cli_subdomains.py b/tests/test_cli_subdomains.py
+new file mode 100644
+index 0000000..3dbcf9d
+--- /dev/null
++++ b/tests/test_cli_subdomains.py
+@@ -0,0 +1,113 @@
++import textwrap
++from pathlib import Path
++
++import pytest
++from typer.testing import CliRunner
++
++import app.cli.main as cli
++from app.cli.main import app
++from app.discovery.subdomains import SubdomainResult
++
++runner = CliRunner()
++
++
++def _row(output: str, host: str) -> str:
++    """The table row for `host` (not the 'root: N candidate(s)' summary line)."""
++    return next(
++        l for l in output.splitlines() if l.strip().startswith(host + " ") and ":" not in l.split()[0]
++    )
++
++
++@pytest.fixture()
++def cfg(tmp_path: Path) -> Path:
++    path = tmp_path / "c.yaml"
++    path.write_text(
++        textwrap.dedent(
++            f"""
++            target:
++              name: "sub-test"
++              scope:
++                allow:
++                  - "www.smoke-test.local"
++                deny: []
++            scan:
++              mode: passive
++            storage_path: "{tmp_path / 'sub.db'}"
++            log_level: "WARNING"
++            """
++        )
++    )
++    return path
++
++
++@pytest.fixture()
++def scan_id(cfg: Path) -> str:
++    result = runner.invoke(app, ["scan", "create", "--config", str(cfg)])
++    assert result.exit_code == 0, result.output
++    return result.output.strip().split()[-1]
++
++
++@pytest.fixture()
++def fake_enumeration(monkeypatch):
++    async def fake(domain, **kwargs):
++        return [
++            SubdomainResult("www.smoke-test.local", {"crt.sh"}, ["203.0.113.1"]),
++            SubdomainResult("dev.smoke-test.local", {"crt.sh", "dns_wordlist"}, []),
++        ]
++
++    monkeypatch.setattr(cli, "enumerate_subdomains", fake)
++
++
++def test_subdomains_stores_candidates_and_marks_scope(cfg, scan_id, fake_enumeration):
++    result = runner.invoke(app, ["scan", "subdomains", scan_id, "--config", str(cfg)])
++    assert result.exit_code == 0, result.output
++    assert "crt.sh (third party)" in result.output
++    www = _row(result.output, "www.smoke-test.local")
++    dev = _row(result.output, "dev.smoke-test.local")
++    assert "in scope" in www and "NOT in scope" not in www
++    assert "NOT in scope" in dev and "no DNS answer" in dev
++    assert "None of these are scanned" in result.output
++
++
++def test_subdomains_rejects_unrelated_domain(cfg, scan_id):
++    result = runner.invoke(
++        app, ["scan", "subdomains", scan_id, "--config", str(cfg), "--domain", "other.com"]
++    )
++    assert result.exit_code == 1
++    assert "unrelated" in result.output
++
++
++def test_subdomains_requires_a_source(cfg, scan_id):
++    result = runner.invoke(
++        app, ["scan", "subdomains", scan_id, "--config", str(cfg), "--no-passive"]
++    )
++    assert result.exit_code == 1
++
++
++def test_review_approve_prints_scope_snippet_and_does_not_edit_config(cfg, scan_id, fake_enumeration):
++    runner.invoke(app, ["scan", "subdomains", scan_id, "--config", str(cfg)])
++    before = cfg.read_text()
++    result = runner.invoke(
++        app, ["scan", "subdomains-review", scan_id, "dev.smoke-test.local", "--config", str(cfg)]
++    )
++    assert result.exit_code == 0, result.output
++    assert 'Marked 1 host(s) approved' in result.output
++    assert '- "dev.smoke-test.local"' in result.output
++    assert cfg.read_text() == before  # scope is never edited for the operator
++
++    listing = runner.invoke(app, ["scan", "subdomains", scan_id, "--config", str(cfg)])
++    dev = _row(listing.output, "dev.smoke-test.local")
++    assert "approved" in dev  # decision survives re-discovery
++
++
++def test_review_reject_and_unknown_host(cfg, scan_id, fake_enumeration):
++    runner.invoke(app, ["scan", "subdomains", scan_id, "--config", str(cfg)])
++    result = runner.invoke(
++        app,
++        ["scan", "subdomains-review", scan_id, "dev.smoke-test.local", "ghost.smoke-test.local",
++         "--reject", "--config", str(cfg)],
++    )
++    assert result.exit_code == 0
++    assert "Marked 1 host(s) rejected" in result.output
++    assert "not a stored candidate" in result.output
++    assert "add to target.scope.allow" not in result.output
+diff --git a/tests/test_subdomain_repository.py b/tests/test_subdomain_repository.py
+new file mode 100644
+index 0000000..c95a9f9
+--- /dev/null
++++ b/tests/test_subdomain_repository.py
+@@ -0,0 +1,43 @@
++import pytest
++
++from app.storage.db import get_engine, init_db, make_session_factory, session_scope
++from app.storage.repository import ScanRepository, SubdomainRepository, TargetRepository
++
++
++@pytest.fixture()
++async def ids(tmp_path):
++    engine = get_engine(str(tmp_path / "t.db"))
++    await init_db(engine)
++    factory = make_session_factory(engine)
++    async with session_scope(factory) as session:
++        target = await TargetRepository(session).create("t", {"allow": ["example.com"]})
++        scan = await ScanRepository(session).create(target.id, "passive", {})
++        ids = (target.id, scan.id)
++    yield factory, ids
++    await engine.dispose()
++
++
++async def test_upsert_merges_sources_and_keeps_status(ids):
++    factory, (target_id, scan_id) = ids
++    async with session_scope(factory) as session:
++        repo = SubdomainRepository(session)
++        await repo.upsert(target_id, scan_id, "a.example.com", ["crt.sh"], [], False)
++        assert await repo.set_status(target_id, "A.example.com", "approved")
++    async with session_scope(factory) as session:
++        repo = SubdomainRepository(session)
++        await repo.upsert(target_id, scan_id, "a.example.com", ["dns_wordlist"], ["1.2.3.4"], True)
++        rows = await repo.list_for_target(target_id)
++    assert len(rows) == 1
++    assert rows[0].sources == ["crt.sh", "dns_wordlist"]
++    assert rows[0].resolved_ips == ["1.2.3.4"]
++    assert rows[0].status == "approved"  # re-discovery never resets the decision
++    assert rows[0].in_scope is True
++
++
++async def test_set_status_unknown_host_and_invalid_status(ids):
++    factory, (target_id, _) = ids
++    async with session_scope(factory) as session:
++        repo = SubdomainRepository(session)
++        assert await repo.set_status(target_id, "nope.example.com", "approved") is False
++        with pytest.raises(ValueError):
++            await repo.set_status(target_id, "nope.example.com", "bogus")
+diff --git a/tests/test_subdomains.py b/tests/test_subdomains.py
+new file mode 100644
+index 0000000..ac7254e
+--- /dev/null
++++ b/tests/test_subdomains.py
+@@ -0,0 +1,114 @@
++import httpx
++import pytest
++
++from app.discovery.subdomains import (
++    SubdomainError,
++    clean_candidate,
++    collect_crtsh,
++    derive_roots,
++    enumerate_subdomains,
++    validate_domain,
++)
++
++
++def test_derive_roots_from_scope_rules():
++    roots = derive_roots(["*.example.com", "https://api.example.org/v1", "10.0.0.5", "example.com"])
++    assert roots == ["example.com", "api.example.org"]
++
++
++def test_validate_domain_accepts_parent_child_and_equal():
++    allow = ["www.example.com"]
++    assert validate_domain("example.com", allow) == "example.com"
++    assert validate_domain("www.example.com", allow) == "www.example.com"
++    assert validate_domain("a.www.example.com", allow) == "a.www.example.com"
++
++
++def test_validate_domain_rejects_unrelated_and_public_suffix():
++    with pytest.raises(SubdomainError):
++        validate_domain("other.com", ["www.example.com"])
++    with pytest.raises(SubdomainError):
++        validate_domain("edu.np", ["www.college.edu.np"])
++    with pytest.raises(SubdomainError):
++        validate_domain("not a domain", ["example.com"])
++
++
++def test_clean_candidate_filters():
++    assert clean_candidate("*.Dev.Example.com", "example.com") == "dev.example.com"
++    assert clean_candidate("evil.com", "example.com") is None
++    assert clean_candidate("notexample.com", "example.com") is None
++    assert clean_candidate("user@example.com", "example.com") is None
++    assert clean_candidate("", "example.com") is None
++
++
++def _crt_client(payload, status=200):
++    def handler(request: httpx.Request) -> httpx.Response:
++        assert request.url.host == "crt.sh"
++        return httpx.Response(status, json=payload)
++
++    return httpx.AsyncClient(transport=httpx.MockTransport(handler))
++
++
++async def test_collect_crtsh_parses_multiline_and_filters_out_of_root():
++    payload = [
++        {"name_value": "a.example.com\n*.b.example.com"},
++        {"name_value": "example.com"},
++        {"name_value": "unrelated.net"},
++    ]
++    async with _crt_client(payload) as client:
++        names = await collect_crtsh("example.com", client)
++    assert names == {"a.example.com", "b.example.com", "example.com"}
++
++
++async def test_collect_crtsh_raises_on_http_error_and_bad_shape():
++    async with _crt_client([], status=502) as client:
++        with pytest.raises(SubdomainError):
++            await collect_crtsh("example.com", client)
++    async with _crt_client({"oops": 1}) as client:
++        with pytest.raises(SubdomainError):
++            await collect_crtsh("example.com", client)
++
++
++async def test_enumerate_passive_resolves_and_reports_unresolved():
++    async def resolver(host):
++        return ["203.0.113.5"] if host == "a.example.com" else []
++
++    async with _crt_client([{"name_value": "a.example.com\nb.example.com"}]) as client:
++        results = await enumerate_subdomains("example.com", client=client, resolver=resolver)
++    by_host = {r.hostname: r for r in results}
++    assert by_host["a.example.com"].ips == ["203.0.113.5"]
++    assert by_host["b.example.com"].ips == []
++    assert by_host["a.example.com"].sources == {"crt.sh"}
++
++
++async def test_passive_failure_becomes_note_not_crash():
++    async def resolver(host):
++        return []
++
++    notes: list[str] = []
++    async with _crt_client([], status=500) as client:
++        results = await enumerate_subdomains(
++            "example.com", client=client, resolver=resolver, notes=notes
++        )
++    assert results == []
++    assert any("crt.sh" in n for n in notes)
++
++
++async def test_brute_force_finds_resolving_labels_only():
++    async def resolver(host):
++        return ["198.51.100.1"] if host in {"www.example.com", "api.example.com"} else []
++
++    results = await enumerate_subdomains("example.com", passive=False, brute=True, resolver=resolver)
++    assert [r.hostname for r in results] == ["api.example.com", "www.example.com"]
++    assert all(r.sources == {"dns_wordlist"} for r in results)
++
++
++async def test_wildcard_dns_discards_brute_results():
++    async def resolver(host):
++        return ["192.0.2.9"]  # everything resolves
++
++    notes: list[str] = []
++    results = await enumerate_subdomains(
++        "example.com", passive=False, brute=True, resolver=resolver, notes=notes
++    )
++    assert results == []
++    assert any("wildcard" in n.lower() for n in notes)
+diff --git a/tests/test_url_normalizer.py b/tests/test_url_normalizer.py
+index 4448407..186bfa9 100644
+--- a/tests/test_url_normalizer.py
++++ b/tests/test_url_normalizer.py
+@@ -33,3 +33,26 @@ def test_empty_path_becomes_root():
+ 
+ def test_endpoint_key_returns_host_and_path():
+     assert endpoint_key("https://App.Example.com/foo/?a=1") == ("app.example.com", "/foo")
++
++
++from app.discovery.url_normalizer import host_key
++
++
++def test_host_key_keeps_non_default_port():
++    assert host_key("http://localhost:8080/a/b") == "localhost:8080"
++    assert host_key("https://App.Example.com:8443/x") == "app.example.com:8443"
++
++
++def test_host_key_strips_default_ports_and_lowercases():
++    assert host_key("https://App.Example.com:443/") == "app.example.com"
++    assert host_key("http://example.com:80/") == "example.com"
++    assert host_key("https://example.com/") == "example.com"
++
++
++def test_host_key_non_default_port_for_wrong_scheme():
++    # 80 is only "default" for http — https://host:80 is a real non-default port.
++    assert host_key("https://example.com:80/") == "example.com:80"
++
++
++def test_host_key_ipv6_literal():
++    assert host_key("http://[::1]:3000/") == "[::1]:3000"

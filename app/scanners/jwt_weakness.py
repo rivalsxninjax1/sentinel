@@ -32,8 +32,11 @@ import hmac
 import json
 import re
 
+import httpx
+
 from app.core.http_client import SentinelHTTPClient
 from app.scanners.base import DeterministicScanner, ScanTarget
+from app.scope.engine import ScopeViolation
 from app.tools.models import NormalizedFinding
 
 _JWT_PATTERN = re.compile(r"eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*")
@@ -65,7 +68,14 @@ class JWTWeaknessScanner(DeterministicScanner):
     async def scan(
         self, target: ScanTarget, http_client: SentinelHTTPClient
     ) -> list[NormalizedFinding]:
-        response = await http_client.get(target.url)
+        try:
+            response = await http_client.get(target.url)
+        except (httpx.HTTPError, ScopeViolation):
+            # See security_headers.py's identical fix for why this matters:
+            # an uncaught exception here looked like "never attempted" rather
+            # than "ran, hit a connection error" in scan test's coverage
+            # summary.
+            return []
 
         candidates: set[str] = set(_JWT_PATTERN.findall(response.text))
         for cookie_header in response.headers.get_list("set-cookie"):

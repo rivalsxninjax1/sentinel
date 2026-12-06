@@ -34,7 +34,7 @@ class OllamaProvider(LLMProvider):
         base_url: str = "http://localhost:11434",
         model: str = "llama3",
         temperature: float = 0.0,
-        timeout: float = 30.0,
+        timeout: float = 60.0,
         max_repair_attempts: int = 1,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:

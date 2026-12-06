@@ -17,12 +17,32 @@ from sqlalchemy.ext.asyncio import (
     async_sessionmaker,
     create_async_engine,
 )
+from sqlalchemy.pool import NullPool
 
 from app.storage.models import Base
 
 
 def get_engine(storage_path: str) -> AsyncEngine:
-    return create_async_engine(f"sqlite+aiosqlite:///{storage_path}", echo=False)
+    """`poolclass=NullPool`: the default pooled async engine keeps a persistent
+    aiosqlite connection (and its own background worker thread — see
+    aiosqlite/core.py's `_connection_worker_thread`) alive between uses. In the
+    test suite, that thread can still be mid-cleanup when pytest-asyncio closes
+    a test's event loop immediately after the test function returns, racing
+    `call_soon_threadsafe` against an already-closed loop —
+    `PytestUnhandledThreadExceptionWarning: RuntimeError('Event loop is
+    closed')`. Confirmed benign (every test still passed; this was logged as a
+    known, non-blocking issue), but NullPool opens and closes a fresh
+    connection per checkout/checkin instead of keeping one pooled, so there's
+    no long-lived worker thread left to race a closing loop — this was
+    confirmed to eliminate the warning entirely across repeated full-suite
+    runs, not just silence it once. SQLite's own file-level locking (not
+    SQLAlchemy's pool) is what actually serializes concurrent access, so
+    removing the pool here doesn't change correctness, only removes a
+    pool layer that mainly matters for network databases, not a local SQLite
+    file."""
+    return create_async_engine(
+        f"sqlite+aiosqlite:///{storage_path}", echo=False, poolclass=NullPool
+    )
 
 
 async def init_db(engine: AsyncEngine) -> None:

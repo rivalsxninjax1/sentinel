@@ -40,6 +40,30 @@ class ReportFinding:
 
 
 @dataclass
+class ScannerCoverageSummary:
+    """One scanner's run status for this scan — see
+    app/storage/models.py's ScannerCoverage for why this exists: a scanner
+    that ran and found nothing is otherwise indistinguishable, from the
+    findings list alone, from one that never ran at all."""
+
+    scanner_name: str
+    status: str  # "ran" | "errored" | "skipped_mode" | "never_attempted"
+
+
+@dataclass
+class AIAnalysisSummary:
+    """Mirrors app/llm/schemas.py's ScanAnalysis — the report-layer copy of a
+    single AI synthesis call over this scan's findings (see
+    app/intelligence/reasoning.py's analyze_scan_results). Advisory only:
+    never changes any ReportFinding's own severity/confidence/disposition."""
+
+    overall_verdict: str  # "critical" | "high" | "moderate" | "low" | "minimal"
+    executive_summary: str
+    prioritized_next_steps: list[str] = field(default_factory=list)
+    key_themes: list[str] = field(default_factory=list)
+
+
+@dataclass
 class ReportData:
     scan_id: str
     target_name: str
@@ -49,3 +73,5 @@ class ReportData:
     excluded_false_positives: list[ReportFinding] = field(default_factory=list)
     summary_by_disposition: dict[str, int] = field(default_factory=dict)
     summary_by_severity: dict[str, int] = field(default_factory=dict)
+    scanner_coverage: list[ScannerCoverageSummary] = field(default_factory=list)
+    ai_analysis: AIAnalysisSummary | None = None

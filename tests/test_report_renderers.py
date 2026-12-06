@@ -1,7 +1,12 @@
 import json
 from datetime import datetime, timezone
 
-from app.reporting.models import CorrelationSummary, ReportData, ReportFinding
+from app.reporting.models import (
+    CorrelationSummary,
+    ReportData,
+    ReportFinding,
+    ScannerCoverageSummary,
+)
 from app.reporting.renderers import html_renderer, json_renderer, markdown_renderer
 
 
@@ -146,3 +151,131 @@ def test_html_renderer_produces_valid_looking_document():
     assert output.startswith("<!DOCTYPE html>")
     assert output.rstrip().endswith("</html>")
     assert "<title>" in output
+
+
+# --- scanner coverage rendering ---------------------------------------------
+
+def _coverage_report(**overrides) -> ReportData:
+    coverage = [
+        ScannerCoverageSummary(scanner_name="reflected_xss", status="ran"),
+        ScannerCoverageSummary(scanner_name="ssti", status="skipped_mode"),
+        ScannerCoverageSummary(scanner_name="cors", status="errored"),
+        ScannerCoverageSummary(scanner_name="race_condition", status="never_attempted"),
+    ]
+    return _report(scanner_coverage=coverage, **overrides)
+
+
+def test_json_renderer_includes_scanner_coverage():
+    data = json.loads(json_renderer.render(_coverage_report()))
+    names_to_status = {row["scanner_name"]: row["status"] for row in data["scanner_coverage"]}
+    assert names_to_status == {
+        "reflected_xss": "ran",
+        "ssti": "skipped_mode",
+        "cors": "errored",
+        "race_condition": "never_attempted",
+    }
+
+
+def test_json_renderer_scanner_coverage_empty_list_when_absent():
+    data = json.loads(json_renderer.render(_report()))
+    assert data["scanner_coverage"] == []
+
+
+def test_markdown_renderer_includes_scanner_coverage_table():
+    output = markdown_renderer.render(_coverage_report())
+    assert "## Scanner Coverage" in output
+    assert "`reflected_xss`" in output
+    assert "`race_condition`" in output
+    assert "never attempted" in output
+
+
+def test_markdown_renderer_omits_coverage_section_when_absent():
+    output = markdown_renderer.render(_report())
+    assert "## Scanner Coverage" not in output
+
+
+def test_html_renderer_includes_scanner_coverage_table():
+    output = html_renderer.render(_coverage_report())
+    assert "Scanner Coverage" in output
+    assert "<code>reflected_xss</code>" in output
+    assert "never attempted" in output
+
+
+def test_html_renderer_omits_coverage_section_when_absent():
+    output = html_renderer.render(_report())
+    assert "Scanner Coverage" not in output
+
+
+# --- AI analysis rendering --------------------------------------------------
+
+def _ai_report(**overrides):
+    from app.reporting.models import AIAnalysisSummary
+
+    analysis = AIAnalysisSummary(
+        overall_verdict="high",
+        executive_summary="Multiple high-severity issues found; prioritize remediation.",
+        prioritized_next_steps=["Fix XSS in /search", "Add CSP header"],
+        key_themes=["Input validation gaps"],
+    )
+    return _report(ai_analysis=analysis, **overrides)
+
+
+def test_json_renderer_includes_ai_analysis():
+    data = json.loads(json_renderer.render(_ai_report()))
+    assert data["ai_analysis"]["overall_verdict"] == "high"
+    assert "Fix XSS in /search" in data["ai_analysis"]["prioritized_next_steps"]
+
+
+def test_json_renderer_ai_analysis_null_when_absent():
+    data = json.loads(json_renderer.render(_report()))
+    assert data["ai_analysis"] is None
+
+
+def test_markdown_renderer_includes_ai_analysis_section():
+    output = markdown_renderer.render(_ai_report())
+    assert "## AI Analysis" in output
+    assert "HIGH" in output
+    assert "Fix XSS in /search" in output
+    assert "Input validation gaps" in output
+
+
+def test_markdown_renderer_omits_ai_analysis_when_absent():
+    output = markdown_renderer.render(_report())
+    assert "## AI Analysis" not in output
+
+
+def test_html_renderer_includes_ai_analysis_section():
+    output = html_renderer.render(_ai_report())
+    assert "AI Analysis" in output
+    assert "HIGH" in output
+    assert "Fix XSS in /search" in output
+
+
+def test_html_renderer_omits_ai_analysis_when_absent():
+    output = html_renderer.render(_report())
+    assert "AI Analysis" not in output
+
+
+def test_html_renderer_escapes_hostile_ai_analysis_text():
+    from app.reporting.models import AIAnalysisSummary
+
+    hostile = AIAnalysisSummary(
+        overall_verdict="high",
+        executive_summary="<script>alert(1)</script>",
+        prioritized_next_steps=["<img src=x onerror=alert(2)>"],
+        key_themes=[],
+    )
+    report = _report(ai_analysis=hostile)
+    output = html_renderer.render(report)
+    assert "<script>alert(1)</script>" not in output
+    assert "<img src=x onerror=alert(2)>" not in output
+
+
+def test_html_renderer_escapes_hostile_scanner_name():
+    # scanner_name is SENTINEL's own registered-scanner strings, never
+    # target-controlled, but this is defense-in-depth consistency with every
+    # other field in this renderer, not a real attack scenario.
+    hostile = [ScannerCoverageSummary(scanner_name="<script>bad()</script>", status="ran")]
+    report = _report(scanner_coverage=hostile)
+    output = html_renderer.render(report)
+    assert "<script>bad()</script>" not in output

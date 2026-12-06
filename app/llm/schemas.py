@@ -79,3 +79,51 @@ class EndpointClassification(BaseModel):
     risk_score: int = Field(ge=0, le=10)
     recommended_tests: list[RecommendedTest] = Field(default_factory=list)
     reason: str
+
+
+class RiskVerdict(str, Enum):
+    """Overall risk read on a completed scan's aggregated findings — an opinion
+    about the WHOLE result set, not any single finding's own severity/confidence
+    (which remain exactly as the deterministic scanners/verification engine set
+    them; this never changes or overrides those)."""
+
+    CRITICAL = "critical"
+    HIGH = "high"
+    MODERATE = "moderate"
+    LOW = "low"
+    MINIMAL = "minimal"
+
+
+class ScanAnalysis(BaseModel):
+    """A single, holistic synthesis of a completed scan's already-verified,
+    structured findings — one AI call summarizing N findings, not N AI calls
+    guiding what to test (see app/intelligence/reasoning.py's
+    analyze_scan_results and docs/ollama.md for why this is a better fit for
+    AI than pre-test classification: a single bounded call against reliable,
+    structured input, versus one call per endpoint/parameter against an
+    unbounded, speculative target).
+
+    Advisory narrative only, same discipline as EndpointClassification: this
+    NEVER changes a finding's own severity, confidence, or disposition — those
+    are fixed before this ever runs. overall_verdict is the model's reading of
+    the aggregate picture, not a new, higher-authority confidence score."""
+
+    overall_verdict: RiskVerdict
+    executive_summary: str = Field(
+        description="2-4 sentences a non-technical stakeholder could read and "
+        "understand what state this target is in and why it matters."
+    )
+    prioritized_next_steps: list[str] = Field(
+        default_factory=list,
+        max_length=10,
+        description="Concrete, ordered actions — fix X first because Y, then "
+        "verify Z manually, etc. Not a restatement of every finding's own "
+        "remediation text.",
+    )
+    key_themes: list[str] = Field(
+        default_factory=list,
+        max_length=6,
+        description="Patterns connecting multiple findings, if any — e.g. "
+        "'several findings suggest missing centralized input validation' — "
+        "empty list if findings don't share an obvious root cause.",
+    )

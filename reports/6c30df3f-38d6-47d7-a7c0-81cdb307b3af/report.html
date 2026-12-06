@@ -1,0 +1,301 @@
+<!DOCTYPE html><html><head><meta charset='utf-8'>
+<title>SENTINEL Report - quick-scan-biratkshitiz.edu.np</title>
+<style>
+body{font-family:-apple-system,Helvetica,Arial,sans-serif;max-width:900px;margin:2rem auto;padding:0 1rem;color:#1f2937;}h1{font-size:1.5rem;} h2{margin-top:2rem;border-bottom:1px solid #e5e7eb;padding-bottom:.25rem;}.finding{border:1px solid #e5e7eb;border-radius:8px;padding:1rem;margin:1rem 0;}.badge{display:inline-block;padding:.15rem .5rem;border-radius:4px;color:white;font-size:.8rem;margin-right:.5rem;}table{border-collapse:collapse;} td,th{padding:.25rem .75rem;text-align:left;border-bottom:1px solid #e5e7eb;}pre{background:#f9fafb;padding:.75rem;border-radius:6px;overflow-x:auto;}
+</style></head><body>
+<h1>SENTINEL Security Report — quick-scan-biratkshitiz.edu.np</h1>
+<p><strong>Scan ID:</strong> 6c30df3f-38d6-47d7-a7c0-81cdb307b3af<br><strong>Scan mode:</strong> active<br><strong>Generated:</strong> 2026-10-17T15:29:28.057769+00:00</p>
+<h2>Summary</h2><table>
+<tr><td><span class='badge' style='background:#b91c1c'>Likely</span></td><td>6</td></tr>
+<tr><td><span class='badge' style='background:#b45309'>Potential</span></td><td>2</td></tr>
+<tr><td><span class='badge' style='background:#6b7280'>Requires Manual Verification</span></td><td>5</td></tr>
+</table>
+<p><em>27 finding(s) were excluded as false positives after baseline verification — see appendix below.</em></p>
+<h2>Scanner Coverage</h2>
+<p>Which of the registered scanners actually ran against this scan — a scanner that ran and found nothing is otherwise indistinguishable from one that never ran, if you only look at the findings above.</p><table>
+<tr><th>Scanner</th><th>Status</th></tr>
+<tr><td><code>cors</code></td><td>ran</td></tr>
+<tr><td><code>csrf</code></td><td>ran</td></tr>
+<tr><td><code>file_upload</code></td><td>ran</td></tr>
+<tr><td><code>graphql_introspection</code></td><td>ran</td></tr>
+<tr><td><code>http_method_enum</code></td><td>ran</td></tr>
+<tr><td><code>identity_authorization</code></td><td>ran</td></tr>
+<tr><td><code>idor_candidate</code></td><td>ran</td></tr>
+<tr><td><code>information_exposure</code></td><td>ran</td></tr>
+<tr><td><code>jwt_weakness</code></td><td>ran</td></tr>
+<tr><td><code>mass_assignment_candidate</code></td><td>ran</td></tr>
+<tr><td><code>open_redirect</code></td><td>ran</td></tr>
+<tr><td><code>path_traversal</code></td><td>ran</td></tr>
+<tr><td><code>race_condition</code></td><td>ran</td></tr>
+<tr><td><code>reflected_xss</code></td><td>ran</td></tr>
+<tr><td><code>role_swap_authorization</code></td><td>ran</td></tr>
+<tr><td><code>security_headers</code></td><td>ran</td></tr>
+<tr><td><code>sqli_error_based</code></td><td>ran</td></tr>
+<tr><td><code>ssrf</code></td><td>ran</td></tr>
+<tr><td><code>ssti</code></td><td>ran</td></tr>
+<tr><td><code>websocket_auth</code></td><td>ran</td></tr>
+<tr><td><code>xxe</code></td><td>ran</td></tr>
+</table>
+<h2>Likely (6)</h2>
+<div class='finding'>
+<span class='badge' style='background:#b91c1c'>Likely</span>
+<strong>Missing security header: Content-Security-Policy</strong>
+<table>
+<tr><td>Vulnerability class</td><td>security_headers</td></tr>
+<tr><td>Severity</td><td>medium</td></tr>
+<tr><td>Confidence</td><td>high</td></tr>
+<tr><td>Verification status</td><td>verified</td></tr>
+<tr><td>Endpoint</td><td><code>https://biratkshitiz.edu.np/</code></td></tr>
+<tr><td>CWE</td><td>CWE-693 — Protection Mechanism Failure</td></tr>
+<tr><td>Approximate CVSS (severity-based estimate)</td><td>5.4</td></tr>
+</table>
+<p><strong>Description:</strong> status=200</p>
+<p><strong>Impact:</strong> Missing security headers reduce defense-in-depth against clickjacking, MIME-sniffing, and content-injection attacks; impact depends on which header is missing and what else the application does to compensate.</p>
+<p><strong>Remediation:</strong> Set Content-Security-Policy, X-Frame-Options, X-Content-Type-Options, Strict-Transport-Security, and Referrer-Policy appropriately for the application; avoid disclosing server/framework versions in Server/X-Powered-By headers.</p>
+<p><strong>Evidence:</strong></p>
+<pre>status=200</pre>
+</div>
+<div class='finding'>
+<span class='badge' style='background:#b91c1c'>Likely</span>
+<strong>Missing security header: X-Frame-Options</strong>
+<table>
+<tr><td>Vulnerability class</td><td>security_headers</td></tr>
+<tr><td>Severity</td><td>low</td></tr>
+<tr><td>Confidence</td><td>high</td></tr>
+<tr><td>Verification status</td><td>verified</td></tr>
+<tr><td>Endpoint</td><td><code>https://biratkshitiz.edu.np/</code></td></tr>
+<tr><td>CWE</td><td>CWE-693 — Protection Mechanism Failure</td></tr>
+<tr><td>Approximate CVSS (severity-based estimate)</td><td>3.1</td></tr>
+</table>
+<p><strong>Description:</strong> status=200</p>
+<p><strong>Impact:</strong> Missing security headers reduce defense-in-depth against clickjacking, MIME-sniffing, and content-injection attacks; impact depends on which header is missing and what else the application does to compensate.</p>
+<p><strong>Remediation:</strong> Set Content-Security-Policy, X-Frame-Options, X-Content-Type-Options, Strict-Transport-Security, and Referrer-Policy appropriately for the application; avoid disclosing server/framework versions in Server/X-Powered-By headers.</p>
+<p><strong>Evidence:</strong></p>
+<pre>status=200</pre>
+</div>
+<div class='finding'>
+<span class='badge' style='background:#b91c1c'>Likely</span>
+<strong>Missing security header: X-Content-Type-Options</strong>
+<table>
+<tr><td>Vulnerability class</td><td>security_headers</td></tr>
+<tr><td>Severity</td><td>low</td></tr>
+<tr><td>Confidence</td><td>high</td></tr>
+<tr><td>Verification status</td><td>verified</td></tr>
+<tr><td>Endpoint</td><td><code>https://biratkshitiz.edu.np/</code></td></tr>
+<tr><td>CWE</td><td>CWE-693 — Protection Mechanism Failure</td></tr>
+<tr><td>Approximate CVSS (severity-based estimate)</td><td>3.1</td></tr>
+</table>
+<p><strong>Description:</strong> status=200</p>
+<p><strong>Impact:</strong> Missing security headers reduce defense-in-depth against clickjacking, MIME-sniffing, and content-injection attacks; impact depends on which header is missing and what else the application does to compensate.</p>
+<p><strong>Remediation:</strong> Set Content-Security-Policy, X-Frame-Options, X-Content-Type-Options, Strict-Transport-Security, and Referrer-Policy appropriately for the application; avoid disclosing server/framework versions in Server/X-Powered-By headers.</p>
+<p><strong>Evidence:</strong></p>
+<pre>status=200</pre>
+</div>
+<div class='finding'>
+<span class='badge' style='background:#b91c1c'>Likely</span>
+<strong>Missing security header: Strict-Transport-Security</strong>
+<table>
+<tr><td>Vulnerability class</td><td>security_headers</td></tr>
+<tr><td>Severity</td><td>medium</td></tr>
+<tr><td>Confidence</td><td>high</td></tr>
+<tr><td>Verification status</td><td>verified</td></tr>
+<tr><td>Endpoint</td><td><code>https://biratkshitiz.edu.np/</code></td></tr>
+<tr><td>CWE</td><td>CWE-693 — Protection Mechanism Failure</td></tr>
+<tr><td>Approximate CVSS (severity-based estimate)</td><td>5.4</td></tr>
+</table>
+<p><strong>Description:</strong> status=200</p>
+<p><strong>Impact:</strong> Missing security headers reduce defense-in-depth against clickjacking, MIME-sniffing, and content-injection attacks; impact depends on which header is missing and what else the application does to compensate.</p>
+<p><strong>Remediation:</strong> Set Content-Security-Policy, X-Frame-Options, X-Content-Type-Options, Strict-Transport-Security, and Referrer-Policy appropriately for the application; avoid disclosing server/framework versions in Server/X-Powered-By headers.</p>
+<p><strong>Evidence:</strong></p>
+<pre>status=200</pre>
+</div>
+<div class='finding'>
+<span class='badge' style='background:#b91c1c'>Likely</span>
+<strong>Missing security header: Referrer-Policy</strong>
+<table>
+<tr><td>Vulnerability class</td><td>security_headers</td></tr>
+<tr><td>Severity</td><td>info</td></tr>
+<tr><td>Confidence</td><td>high</td></tr>
+<tr><td>Verification status</td><td>verified</td></tr>
+<tr><td>Endpoint</td><td><code>https://biratkshitiz.edu.np/</code></td></tr>
+<tr><td>CWE</td><td>CWE-693 — Protection Mechanism Failure</td></tr>
+</table>
+<p><strong>Description:</strong> status=200</p>
+<p><strong>Impact:</strong> Missing security headers reduce defense-in-depth against clickjacking, MIME-sniffing, and content-injection attacks; impact depends on which header is missing and what else the application does to compensate.</p>
+<p><strong>Remediation:</strong> Set Content-Security-Policy, X-Frame-Options, X-Content-Type-Options, Strict-Transport-Security, and Referrer-Policy appropriately for the application; avoid disclosing server/framework versions in Server/X-Powered-By headers.</p>
+<p><strong>Evidence:</strong></p>
+<pre>status=200</pre>
+</div>
+<div class='finding'>
+<span class='badge' style='background:#b91c1c'>Likely</span>
+<strong>&#x27;server&#x27; header discloses: LiteSpeed</strong>
+<table>
+<tr><td>Vulnerability class</td><td>security_headers</td></tr>
+<tr><td>Severity</td><td>info</td></tr>
+<tr><td>Confidence</td><td>high</td></tr>
+<tr><td>Verification status</td><td>verified</td></tr>
+<tr><td>Endpoint</td><td><code>https://biratkshitiz.edu.np/</code></td></tr>
+<tr><td>CWE</td><td>CWE-693 — Protection Mechanism Failure</td></tr>
+</table>
+<p><strong>Description:</strong> server: LiteSpeed</p>
+<p><strong>Impact:</strong> Missing security headers reduce defense-in-depth against clickjacking, MIME-sniffing, and content-injection attacks; impact depends on which header is missing and what else the application does to compensate.</p>
+<p><strong>Remediation:</strong> Set Content-Security-Policy, X-Frame-Options, X-Content-Type-Options, Strict-Transport-Security, and Referrer-Policy appropriately for the application; avoid disclosing server/framework versions in Server/X-Powered-By headers.</p>
+<p><strong>Evidence:</strong></p>
+<pre>server: LiteSpeed</pre>
+</div>
+<h2>Potential (2)</h2>
+<div class='finding'>
+<span class='badge' style='background:#b45309'>Potential</span>
+<strong>Possible SSRF via parameter &#x27;page_url&#x27; (internal/metadata response reflected)</strong>
+<table>
+<tr><td>Vulnerability class</td><td>ssrf</td></tr>
+<tr><td>Severity</td><td>high</td></tr>
+<tr><td>Confidence</td><td>medium</td></tr>
+<tr><td>Verification status</td><td>verified</td></tr>
+<tr><td>Endpoint</td><td><code>https://biratkshitiz.edu.np/contact/?page_url=http%3A%2F%2Fmetadata.google.internal%2FcomputeMetadata%2Fv1%2F</code></td></tr>
+<tr><td>CWE</td><td>CWE-918 — Server-Side Request Forgery (SSRF)</td></tr>
+<tr><td>Approximate CVSS (severity-based estimate)</td><td>7.5</td></tr>
+</table>
+<p><strong>Description:</strong> matched signature: &#x27;computeMetadata&#x27; for probe &#x27;http://metadata.google.internal/computeMetadata/v1/&#x27;</p>
+<p><strong>Impact:</strong> Can allow reaching internal-only services (cloud metadata endpoints, internal APIs, admin panels) that aren&#x27;t otherwise network-reachable from outside.</p>
+<p><strong>Remediation:</strong> Validate and restrict outbound requests to an allow-list of expected destinations; block requests to link-local/internal address ranges by default.</p>
+<p><strong>Evidence:</strong></p>
+<pre>matched signature: &#x27;computeMetadata&#x27; for probe &#x27;http://metadata.google.internal/computeMetadata/v1/&#x27;</pre>
+</div>
+<div class='finding'>
+<span class='badge' style='background:#b45309'>Potential</span>
+<strong>Possible SSRF via parameter &#x27;url_referer&#x27; (internal/metadata response reflected)</strong>
+<table>
+<tr><td>Vulnerability class</td><td>ssrf</td></tr>
+<tr><td>Severity</td><td>high</td></tr>
+<tr><td>Confidence</td><td>medium</td></tr>
+<tr><td>Verification status</td><td>verified</td></tr>
+<tr><td>Endpoint</td><td><code>https://biratkshitiz.edu.np/contact/?url_referer=http%3A%2F%2Fmetadata.google.internal%2FcomputeMetadata%2Fv1%2F</code></td></tr>
+<tr><td>CWE</td><td>CWE-918 — Server-Side Request Forgery (SSRF)</td></tr>
+<tr><td>Approximate CVSS (severity-based estimate)</td><td>7.5</td></tr>
+</table>
+<p><strong>Description:</strong> matched signature: &#x27;computeMetadata&#x27; for probe &#x27;http://metadata.google.internal/computeMetadata/v1/&#x27;</p>
+<p><strong>Impact:</strong> Can allow reaching internal-only services (cloud metadata endpoints, internal APIs, admin panels) that aren&#x27;t otherwise network-reachable from outside.</p>
+<p><strong>Remediation:</strong> Validate and restrict outbound requests to an allow-list of expected destinations; block requests to link-local/internal address ranges by default.</p>
+<p><strong>Evidence:</strong></p>
+<pre>matched signature: &#x27;computeMetadata&#x27; for probe &#x27;http://metadata.google.internal/computeMetadata/v1/&#x27;</pre>
+</div>
+<h2>Requires Manual Verification (5)</h2>
+<div class='finding'>
+<span class='badge' style='background:#6b7280'>Requires Manual Verification</span>
+<strong>Object-identifier-shaped parameter &#x27;wpforms[id]&#x27; — IDOR/BOLA candidate (requires multi-identity testing, not yet automated)</strong>
+<table>
+<tr><td>Vulnerability class</td><td>idor_bola</td></tr>
+<tr><td>Severity</td><td>info</td></tr>
+<tr><td>Confidence</td><td>info</td></tr>
+<tr><td>Verification status</td><td>needs_manual_review</td></tr>
+<tr><td>Endpoint</td><td><code>https://biratkshitiz.edu.np/contact/</code></td></tr>
+<tr><td>CWE</td><td>CWE-639 — Authorization Bypass Through User-Controlled Key</td></tr>
+</table>
+<p><strong>Description:</strong> parameter name &#x27;wpforms[id]&#x27; matches object-identifier naming pattern</p>
+<p><strong>Impact:</strong> Allows accessing or modifying another user&#x27;s data by changing an object identifier, without any authorization check tying the object to the requesting identity.</p>
+<p><strong>Remediation:</strong> Enforce object-level authorization on every request: verify the authenticated identity actually owns/has rights to the specific object being accessed, not just that they&#x27;re authenticated at all.</p>
+<p><strong>Evidence:</strong></p>
+<pre>parameter name &#x27;wpforms[id]&#x27; matches object-identifier naming pattern</pre>
+</div>
+<div class='finding'>
+<span class='badge' style='background:#6b7280'>Requires Manual Verification</span>
+<strong>Object-identifier-shaped parameter &#x27;page_id&#x27; — IDOR/BOLA candidate (requires multi-identity testing, not yet automated)</strong>
+<table>
+<tr><td>Vulnerability class</td><td>idor_bola</td></tr>
+<tr><td>Severity</td><td>info</td></tr>
+<tr><td>Confidence</td><td>info</td></tr>
+<tr><td>Verification status</td><td>needs_manual_review</td></tr>
+<tr><td>Endpoint</td><td><code>https://biratkshitiz.edu.np/contact/</code></td></tr>
+<tr><td>CWE</td><td>CWE-639 — Authorization Bypass Through User-Controlled Key</td></tr>
+</table>
+<p><strong>Description:</strong> parameter name &#x27;page_id&#x27; matches object-identifier naming pattern</p>
+<p><strong>Impact:</strong> Allows accessing or modifying another user&#x27;s data by changing an object identifier, without any authorization check tying the object to the requesting identity.</p>
+<p><strong>Remediation:</strong> Enforce object-level authorization on every request: verify the authenticated identity actually owns/has rights to the specific object being accessed, not just that they&#x27;re authenticated at all.</p>
+<p><strong>Evidence:</strong></p>
+<pre>parameter name &#x27;page_id&#x27; matches object-identifier naming pattern</pre>
+</div>
+<div class='finding'>
+<span class='badge' style='background:#6b7280'>Requires Manual Verification</span>
+<strong>Object-identifier-shaped parameter &#x27;wpforms[post_id]&#x27; — IDOR/BOLA candidate (requires multi-identity testing, not yet automated)</strong>
+<table>
+<tr><td>Vulnerability class</td><td>idor_bola</td></tr>
+<tr><td>Severity</td><td>info</td></tr>
+<tr><td>Confidence</td><td>info</td></tr>
+<tr><td>Verification status</td><td>needs_manual_review</td></tr>
+<tr><td>Endpoint</td><td><code>https://biratkshitiz.edu.np/contact/</code></td></tr>
+<tr><td>CWE</td><td>CWE-639 — Authorization Bypass Through User-Controlled Key</td></tr>
+</table>
+<p><strong>Description:</strong> parameter name &#x27;wpforms[post_id]&#x27; matches object-identifier naming pattern</p>
+<p><strong>Impact:</strong> Allows accessing or modifying another user&#x27;s data by changing an object identifier, without any authorization check tying the object to the requesting identity.</p>
+<p><strong>Remediation:</strong> Enforce object-level authorization on every request: verify the authenticated identity actually owns/has rights to the specific object being accessed, not just that they&#x27;re authenticated at all.</p>
+<p><strong>Evidence:</strong></p>
+<pre>parameter name &#x27;wpforms[post_id]&#x27; matches object-identifier naming pattern</pre>
+</div>
+<div class='finding'>
+<span class='badge' style='background:#6b7280'>Requires Manual Verification</span>
+<strong>POST form has no anti-CSRF token field</strong>
+<table>
+<tr><td>Vulnerability class</td><td>csrf</td></tr>
+<tr><td>Severity</td><td>medium</td></tr>
+<tr><td>Confidence</td><td>low</td></tr>
+<tr><td>Verification status</td><td>needs_manual_review</td></tr>
+<tr><td>Endpoint</td><td><code>https://biratkshitiz.edu.np/contact/</code></td></tr>
+<tr><td>CWE</td><td>CWE-352 — Cross-Site Request Forgery (CSRF)</td></tr>
+<tr><td>Approximate CVSS (severity-based estimate)</td><td>5.4</td></tr>
+</table>
+<p><strong>Description:</strong> form fields: [&#x27;wpforms[fields][1]&#x27;, &#x27;wpforms[fields][2]&#x27;, &#x27;wpforms[fields][4]&#x27;, &#x27;wpforms[fields][3]&#x27;, &#x27;wpforms[id]&#x27;, &#x27;page_title&#x27;, &#x27;page_url&#x27;, &#x27;url_referer&#x27;, &#x27;page_id&#x27;, &#x27;wpforms[post_id]&#x27;]</p>
+<p><strong>Impact:</strong> Allows tricking an authenticated victim&#x27;s browser into submitting a state-changing request without their knowledge or consent.</p>
+<p><strong>Remediation:</strong> Use anti-CSRF tokens tied to the user&#x27;s session for every state-changing form, and set cookies with SameSite=Lax or Strict.</p>
+<p><strong>Evidence:</strong></p>
+<pre>form fields: [&#x27;wpforms[fields][1]&#x27;, &#x27;wpforms[fields][2]&#x27;, &#x27;wpforms[fields][4]&#x27;, &#x27;wpforms[fields][3]&#x27;, &#x27;wpforms[id]&#x27;, &#x27;page_title&#x27;, &#x27;page_url&#x27;, &#x27;url_referer&#x27;, &#x27;page_id&#x27;, &#x27;wpforms[post_id]&#x27;]</pre>
+</div>
+<div class='finding'>
+<span class='badge' style='background:#6b7280'>Requires Manual Verification</span>
+<strong>POST form has no anti-CSRF token field</strong>
+<table>
+<tr><td>Vulnerability class</td><td>csrf</td></tr>
+<tr><td>Severity</td><td>medium</td></tr>
+<tr><td>Confidence</td><td>low</td></tr>
+<tr><td>Verification status</td><td>needs_manual_review</td></tr>
+<tr><td>Endpoint</td><td><code>https://biratkshitiz.edu.np/registrationform/</code></td></tr>
+<tr><td>CWE</td><td>CWE-352 — Cross-Site Request Forgery (CSRF)</td></tr>
+<tr><td>Approximate CVSS (severity-based estimate)</td><td>5.4</td></tr>
+</table>
+<p><strong>Description:</strong> form fields: [&#x27;_wpcf7&#x27;, &#x27;_wpcf7_version&#x27;, &#x27;_wpcf7_locale&#x27;, &#x27;_wpcf7_unit_tag&#x27;, &#x27;_wpcf7_container_post&#x27;, &#x27;_wpcf7_posted_data_hash&#x27;, &#x27;fullname&#x27;, &#x27;dob&#x27;, &#x27;fathername&#x27;, &#x27;mothername&#x27;, &#x27;permanent_address&#x27;, &#x27;temporary_address&#x27;, &#x27;phone&#x27;, &#x27;your-email&#x27;, &#x27;nationality&#x27;, &#x27;faculty&#x27;, &#x27;school&#x27;]</p>
+<p><strong>Impact:</strong> Allows tricking an authenticated victim&#x27;s browser into submitting a state-changing request without their knowledge or consent.</p>
+<p><strong>Remediation:</strong> Use anti-CSRF tokens tied to the user&#x27;s session for every state-changing form, and set cookies with SameSite=Lax or Strict.</p>
+<p><strong>Evidence:</strong></p>
+<pre>form fields: [&#x27;_wpcf7&#x27;, &#x27;_wpcf7_version&#x27;, &#x27;_wpcf7_locale&#x27;, &#x27;_wpcf7_unit_tag&#x27;, &#x27;_wpcf7_container_post&#x27;, &#x27;_wpcf7_posted_data_hash&#x27;, &#x27;fullname&#x27;, &#x27;dob&#x27;, &#x27;fathername&#x27;, &#x27;mothername&#x27;, &#x27;permanent_address&#x27;, &#x27;temporary_address&#x27;, &#x27;phone&#x27;, &#x27;your-email&#x27;, &#x27;nationality&#x27;, &#x27;faculty&#x27;, &#x27;school&#x27;]</pre>
+</div>
+<h2>Appendix: Excluded False Positives</h2>
+<p>The following candidates were flagged by a scanner but ruled out by baseline/differential comparison — listed here for audit-trail transparency only, not as vulnerabilities.</p><ul>
+<li><strong>Possible SSTI via parameter &#x27;s&#x27; (expression evaluated, likely ERB/JSP scriptlet)</strong> — <code>https://biratkshitiz.edu.np/?s=%3C%25%3D+7%2A7+%25%3E</code></li>
+<li><strong>Possible SSTI via parameter &#x27;wpforms[fields][1]&#x27; (expression evaluated, likely Jinja2/Twig/Nunjucks)</strong> — <code>https://biratkshitiz.edu.np/contact/?wpforms%5Bfields%5D%5B1%5D=%7B%7B7%2A7%7D%7D</code></li>
+<li><strong>Possible SSTI via parameter &#x27;wpforms[fields][2]&#x27; (expression evaluated, likely Jinja2/Twig/Nunjucks)</strong> — <code>https://biratkshitiz.edu.np/contact/?wpforms%5Bfields%5D%5B2%5D=%7B%7B7%2A7%7D%7D</code></li>
+<li><strong>Possible SSTI via parameter &#x27;wpforms[fields][4]&#x27; (expression evaluated, likely Jinja2/Twig/Nunjucks)</strong> — <code>https://biratkshitiz.edu.np/contact/?wpforms%5Bfields%5D%5B4%5D=%7B%7B7%2A7%7D%7D</code></li>
+<li><strong>Possible SSTI via parameter &#x27;wpforms[fields][3]&#x27; (expression evaluated, likely Jinja2/Twig/Nunjucks)</strong> — <code>https://biratkshitiz.edu.np/contact/?wpforms%5Bfields%5D%5B3%5D=%7B%7B7%2A7%7D%7D</code></li>
+<li><strong>Possible SSTI via parameter &#x27;wpforms[id]&#x27; (expression evaluated, likely Jinja2/Twig/Nunjucks)</strong> — <code>https://biratkshitiz.edu.np/contact/?wpforms%5Bid%5D=%7B%7B7%2A7%7D%7D</code></li>
+<li><strong>Possible SSTI via parameter &#x27;page_title&#x27; (expression evaluated, likely Jinja2/Twig/Nunjucks)</strong> — <code>https://biratkshitiz.edu.np/contact/?page_title=%7B%7B7%2A7%7D%7D</code></li>
+<li><strong>Possible SSTI via parameter &#x27;page_url&#x27; (expression evaluated, likely Jinja2/Twig/Nunjucks)</strong> — <code>https://biratkshitiz.edu.np/contact/?page_url=%7B%7B7%2A7%7D%7D</code></li>
+<li><strong>Possible SSTI via parameter &#x27;url_referer&#x27; (expression evaluated, likely Jinja2/Twig/Nunjucks)</strong> — <code>https://biratkshitiz.edu.np/contact/?url_referer=%7B%7B7%2A7%7D%7D</code></li>
+<li><strong>Possible SSTI via parameter &#x27;wpforms[post_id]&#x27; (expression evaluated, likely Jinja2/Twig/Nunjucks)</strong> — <code>https://biratkshitiz.edu.np/contact/?wpforms%5Bpost_id%5D=%7B%7B7%2A7%7D%7D</code></li>
+<li><strong>Possible SSTI via parameter &#x27;_wpcf7&#x27; (expression evaluated, likely Jinja2/Twig/Nunjucks)</strong> — <code>https://biratkshitiz.edu.np/registrationform/?_wpcf7=%7B%7B7%2A7%7D%7D</code></li>
+<li><strong>Possible SSTI via parameter &#x27;_wpcf7_version&#x27; (expression evaluated, likely Jinja2/Twig/Nunjucks)</strong> — <code>https://biratkshitiz.edu.np/registrationform/?_wpcf7_version=%7B%7B7%2A7%7D%7D</code></li>
+<li><strong>Possible SSTI via parameter &#x27;_wpcf7_locale&#x27; (expression evaluated, likely Jinja2/Twig/Nunjucks)</strong> — <code>https://biratkshitiz.edu.np/registrationform/?_wpcf7_locale=%7B%7B7%2A7%7D%7D</code></li>
+<li><strong>Possible SSTI via parameter &#x27;_wpcf7_unit_tag&#x27; (expression evaluated, likely Jinja2/Twig/Nunjucks)</strong> — <code>https://biratkshitiz.edu.np/registrationform/?_wpcf7_unit_tag=%7B%7B7%2A7%7D%7D</code></li>
+<li><strong>Possible SSTI via parameter &#x27;_wpcf7_container_post&#x27; (expression evaluated, likely Jinja2/Twig/Nunjucks)</strong> — <code>https://biratkshitiz.edu.np/registrationform/?_wpcf7_container_post=%7B%7B7%2A7%7D%7D</code></li>
+<li><strong>Possible SSTI via parameter &#x27;_wpcf7_posted_data_hash&#x27; (expression evaluated, likely Jinja2/Twig/Nunjucks)</strong> — <code>https://biratkshitiz.edu.np/registrationform/?_wpcf7_posted_data_hash=%7B%7B7%2A7%7D%7D</code></li>
+<li><strong>Possible SSTI via parameter &#x27;fullname&#x27; (expression evaluated, likely Jinja2/Twig/Nunjucks)</strong> — <code>https://biratkshitiz.edu.np/registrationform/?fullname=%7B%7B7%2A7%7D%7D</code></li>
+<li><strong>Possible SSTI via parameter &#x27;dob&#x27; (expression evaluated, likely Jinja2/Twig/Nunjucks)</strong> — <code>https://biratkshitiz.edu.np/registrationform/?dob=%7B%7B7%2A7%7D%7D</code></li>
+<li><strong>Possible SSTI via parameter &#x27;fathername&#x27; (expression evaluated, likely Jinja2/Twig/Nunjucks)</strong> — <code>https://biratkshitiz.edu.np/registrationform/?fathername=%7B%7B7%2A7%7D%7D</code></li>
+<li><strong>Possible SSTI via parameter &#x27;mothername&#x27; (expression evaluated, likely Jinja2/Twig/Nunjucks)</strong> — <code>https://biratkshitiz.edu.np/registrationform/?mothername=%7B%7B7%2A7%7D%7D</code></li>
+<li><strong>Possible SSTI via parameter &#x27;permanent_address&#x27; (expression evaluated, likely Jinja2/Twig/Nunjucks)</strong> — <code>https://biratkshitiz.edu.np/registrationform/?permanent_address=%7B%7B7%2A7%7D%7D</code></li>
+<li><strong>Possible SSTI via parameter &#x27;temporary_address&#x27; (expression evaluated, likely Jinja2/Twig/Nunjucks)</strong> — <code>https://biratkshitiz.edu.np/registrationform/?temporary_address=%7B%7B7%2A7%7D%7D</code></li>
+<li><strong>Possible SSTI via parameter &#x27;phone&#x27; (expression evaluated, likely Jinja2/Twig/Nunjucks)</strong> — <code>https://biratkshitiz.edu.np/registrationform/?phone=%7B%7B7%2A7%7D%7D</code></li>
+<li><strong>Possible SSTI via parameter &#x27;your-email&#x27; (expression evaluated, likely Jinja2/Twig/Nunjucks)</strong> — <code>https://biratkshitiz.edu.np/registrationform/?your-email=%7B%7B7%2A7%7D%7D</code></li>
+<li><strong>Possible SSTI via parameter &#x27;nationality&#x27; (expression evaluated, likely Jinja2/Twig/Nunjucks)</strong> — <code>https://biratkshitiz.edu.np/registrationform/?nationality=%7B%7B7%2A7%7D%7D</code></li>
+<li><strong>Possible SSTI via parameter &#x27;faculty&#x27; (expression evaluated, likely Jinja2/Twig/Nunjucks)</strong> — <code>https://biratkshitiz.edu.np/registrationform/?faculty=%7B%7B7%2A7%7D%7D</code></li>
+<li><strong>Possible SSTI via parameter &#x27;school&#x27; (expression evaluated, likely Jinja2/Twig/Nunjucks)</strong> — <code>https://biratkshitiz.edu.np/registrationform/?school=%7B%7B7%2A7%7D%7D</code></li>
+</ul>
+</body></html>

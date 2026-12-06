@@ -149,3 +149,289 @@ read by the orchestrator yet. The orchestrator currently runs its fixed scanner 
 against every parameter (subject to mode); using AI recommendations to prioritize or
 narrow that set is reasonable future work, not required for Phase 6's "detection
 exists and works" goal.
+
+## JavaScript secret scanning (Phase 9a — post-roadmap)
+
+`app/intelligence/secrets.py`'s `scan_js_for_secrets()` is deliberately *not* a
+`DeterministicScanner` — it doesn't run during `scan test` against a
+`ScanTarget`. It runs during `scan discover-js` (Phase 3's JS discovery step),
+against every inline `<script>` block and every fetched external script,
+alongside the existing route/GraphQL/WebSocket extraction.
+
+Regex-based pattern matching, same philosophy as `app/intelligence/javascript.py`:
+no JS parser, no entropy analysis, expected false negatives on obfuscated/
+dynamically-built secrets and expected false positives on test fixtures and
+placeholder values (a small denylist of common placeholders like
+`your_api_key_here` is filtered out).
+
+Detected pattern classes: AWS access key IDs, Google API keys, Stripe live/
+publishable keys, GitHub tokens, Slack tokens, PEM private key headers, JWT-shaped
+literals, and three generic patterns (quoted assignment to an
+`api_key`/`secret_key`/`access_token`/`client_secret`-named variable, a quoted
+`password` assignment, and a `Bearer <token>` literal). Confidence is `"high"`
+only for the private-key header (unambiguous), `"medium"` for
+vendor-specific key shapes (AWS/Google/Stripe live/GitHub/Slack — the format
+itself is a strong signal), and `"low"` for everything else, including the
+generic assignment patterns, which are exactly the kind of noisy lead
+`idor_candidate` and `information_exposure` already document: worth surfacing,
+never worth treating as confirmed.
+
+**Redaction is structural, not a formatting nicety.** `scan_js_for_secrets()`
+never returns the matched secret value — only `SecretMatch.redacted` (a short,
+kind-specific prefix followed by asterisks). The CLI's `discover-js` command
+persists only this redacted form into `Finding.description` /
+`Evidence.content`; a real credential is never written to the SQLite database
+in plaintext, matching the "credentials are never stored, only referenced"
+principle (docs/architecture.md) applied to scan *output* rather than scan
+*input* (`AuthenticationContext`).
+
+Findings land with `vulnerability_class: "information_exposure"`,
+`scanner_name: "js_secret_scan"`, one `Test`/endpoint per source script or
+inline-script page (reusing `get_or_create_endpoint` with `source="javascript"`,
+the same as route extraction), and severity `"high"` only for the private-key
+case, `"medium"` otherwise — consistent with confidence, not a separate scale.
+
+Matches within a single file are deduplicated by `(kind, redacted)` so a bundled/
+minified script referencing the same constant many times produces one finding,
+not dozens.
+
+**Known limitations**: no entropy-based detection (a random-looking string with
+no recognized prefix/shape is invisible to this scanner); no AST-based
+constant-folding (a secret built via string concatenation or base64-wrapped at
+runtime won't match); the generic assignment patterns are quote-literal only —
+a secret loaded from `process.env` or a bundler-injected constant reference
+never appears as a literal in the shipped JS and is correctly not flagged (there's
+nothing to flag — that's the *safe* pattern).
+
+## Role-swap authorization testing (Phase 9b)
+
+`app/scanners/role_swap_authorization.py`'s `RoleSwapAuthorizationScanner`
+closes a specific gap `IdentityAuthorizationScanner` (Phase 8) documents but
+doesn't address: Phase 8's scanner can tell you "multiple identities received
+an indistinguishable response to this URL" but explicitly does not know who
+*owns* the object being requested — so it can't distinguish "no per-object
+authorization at all" from "these two identities happen to see the same kind
+of generic page."
+
+This scanner uses a new, optional field on `AuthenticationContext`: `owned_id`
+(`app/config/settings.py`'s `AuthContextEntry.owned_id`) — an operator-declared
+ID (an account/order/user ID, etc.) that a given identity genuinely owns in the
+target application. When a request's query parameter value matches a
+configured identity's `owned_id`, the scanner has real ground truth about who
+*should* be allowed to access it, and can test the technique directly: does a
+*different* identity's own credentials also succeed against that exact same
+URL?
+
+Requires: `target.parameter_location == "query"` (form/JSON-body parameter
+values aren't recoverable from the URL alone with the information this scanner
+has — an honest, documented limitation, not an oversight), at least two
+configured identities each declaring a distinct `owned_id`, and one of them
+matching the current parameter value. Confirms the owner's own baseline access
+succeeds before testing any other identity, so a broadly-broken endpoint
+(500s for everyone) never produces a false "vulnerable" reading.
+
+Confidence is capped at `"medium"` — stronger than Phase 8's `"low"` (this uses
+real declared ownership, not response-similarity inference across N
+identities), but still not `"high"`: `owned_id` is an operator assertion
+SENTINEL doesn't independently verify, and a coincidental 200 (e.g. a generic
+"not found" page that still returns 200) can't be fully ruled out from status
+code and body length alone. Severity is `"high"` — a confirmed cross-identity
+read of another identity's own known object is a serious signal even at medium
+confidence. Requires ACTIVE mode, same bar as Phase 8's scanner.
+
+## Race condition detection (Phase 9b)
+
+`app/scanners/race_condition.py`'s `RaceConditionScanner` fires N concurrent
+requests at a state-changing endpoint and flags it when more requests succeed
+(2xx) than the operator says should be possible for a correctly-serialized
+operation (a "redeem this coupon once" or "cast one vote" style endpoint).
+
+**Strictly opt-in — the single biggest departure from every other scanner in
+SENTINEL.** Every other scanner in the codebase runs automatically once mode
+allows it; this one does nothing at all unless the operator names the exact
+endpoint in `target.race_condition_endpoints`
+(`app/config/settings.py`'s `RaceConditionEndpointEntry`) — an exact `path` +
+`method` match, no wildcards or patterns. Sending concurrent requests at an
+arbitrary state-changing endpoint (money movement, inventory, votes) is a
+meaningfully different risk than every other scanner's single-request model,
+per this project's standing design constraint for this feature (see the
+continuation prompt's §9b). `concurrency` is further hard-capped at 10
+regardless of what an operator configures
+(`RaceConditionEndpointEntry`'s validator).
+
+`TestOrchestrator` resolves this allowlist per endpoint in `run_endpoint_level`
+(`RaceConditionAllowlistEntry`, matched by exact path+method) and attaches the
+result to `ScanTarget.race_condition_config` — every other scanner ignores
+this field entirely, the same pattern as `form_fields`.
+
+**Honest limitation, stated plainly in the module docstring**: SENTINEL's
+`RateLimiter` paces every outbound request through a shared
+`requests_per_second` interval by design (a centrally-enforced control this
+scanner does not bypass), so the N requests this scanner fires are not
+delivered with true sub-millisecond simultaneity — they're spaced by roughly
+`1 / requests_per_second` at minimum. This still catches races with a
+meaningfully wide window (slow backend operations), but an operator running a
+rigorous race-condition assessment should temporarily raise
+`limits.requests_per_second` for that scan; this scanner does not do that
+automatically, since silently changing the scan's global pacing as a side
+effect of one endpoint's configuration would be a surprising interaction with
+a control that exists for good reasons.
+
+Confidence is capped at `"low"` — this scanner has no visibility into the
+target's actual internal state; it only counts HTTP response codes, never
+confirms N distinct real-world effects actually occurred. Severity is `"high"`
+when it does fire, since a genuine race condition on a money/inventory/vote-
+shaped endpoint is a serious business-logic bug regardless of the low
+detection confidence. Requires ACTIVE mode.
+
+## Technology-version advisories (Phase 9c)
+
+`scan test` evaluates the technologies the crawl already fingerprinted
+(`app/intelligence/advisories.py`) and records an `outdated_component` finding
+when a *detected version* is end-of-life or from a long-unmaintained branch.
+
+| Technology | Flagged when | Severity |
+| --- | --- | --- |
+| PHP | < 8.2 | medium |
+| Apache httpd | < 2.4 | medium |
+| nginx | < 1.22 | low |
+| Microsoft-IIS | < 10.0 | medium |
+| Drupal | major < 10 | medium |
+
+What it deliberately does not do: no CVE/NVD lookup, no network access, no
+claim that anything is *vulnerable*, no exploit suggestions. A version banner
+is attacker-controllable and distro packages backport fixes without changing
+it, so these findings are `needs_manual_review`, severity-capped at medium and
+confidence-capped at medium. Extend by appending a rule to `_RULES`.
+
+## Subdomain discovery (Phase 9c)
+
+```bash
+sentinel scan subdomains SCAN_ID --config my.yaml                 # passive (crt.sh)
+sentinel scan subdomains SCAN_ID --config my.yaml --brute         # + DNS wordlist
+sentinel scan subdomains SCAN_ID --config my.yaml --domain example.com
+sentinel scan subdomains-review SCAN_ID dev.example.com --config my.yaml          # approve
+sentinel scan subdomains-review SCAN_ID old.example.com --reject --config my.yaml
+```
+
+- Results are **candidates**. Nothing discovered is scanned or added to scope;
+  approving prints the `target.scope.allow` line for you to add by hand.
+- `--domain` must equal, contain, or sit under a host already in
+  `target.scope.allow`, and may not be a bare public suffix (the built-in suffix
+  list is small, not the full public-suffix list).
+- Passive mode sends the domain name to crt.sh (third party), never to the
+  target. `--brute` sends DNS queries only (~55 labels); wildcard DNS is
+  detected and the results discarded. No HTTP traffic goes to the target.
+- crt.sh is occasionally slow or returns errors; that is reported as a note, not
+  a crash.
+
+## Verifying scanner coverage against a real target
+
+`scan test`'s terminal output ends with a per-scanner coverage summary,
+answering a question the aggregate run/skip counts alone can't: "did scanner
+X actually execute against this scan?" Each of the 21 registered scanners
+gets one line with one of four statuses:
+
+- **`ran`** — executed at least once. Says nothing about whether it found
+  anything — a clean result from a scanner that ran is exactly what "no
+  issues of this type" should look like.
+- **`ran, but errored every time (see logs above for details)`** — executed,
+  but every attempt raised an exception (connection failure, parse error,
+  etc.), logged as `scanner_failed`. Distinct from `ran` deliberately: 0
+  findings from a scanner that errored every time means "untested," not
+  "clean" — check the logs above the summary for the actual error.
+- **`skipped (mode too low)`** — never ran because the configured scan mode
+  doesn't meet the scanner's `required_mode` (docs/architecture.md §29). Run
+  with `--mode active` (or edit `scan.mode` in the config) to include it.
+- **`never attempted (no matching host/endpoint/parameter/form)`** — never
+  ran because nothing in the discovered attack surface matched what this
+  scanner operates on (e.g. `csrf`/`file_upload`/`xxe` need a discovered
+  `<form>`; `open_redirect`/`ssrf` need a parameter whose name matches a
+  redirect/URL-shaped heuristic). More crawling/discovery, not a config
+  change, is what would change this.
+
+Two scanners get an additional note beyond the status line, because they can
+show `ran` while still producing zero findings purely due to missing
+*opt-in* configuration — easy to mistake for "target is clean" rather than
+"not actually tested":
+
+- **`role_swap_authorization`** needs `target.auth_contexts` with at least two
+  identities each declaring a distinct `owned_id`.
+- **`race_condition`** needs an explicit entry in
+  `target.race_condition_endpoints` naming the exact path + method to test —
+  it never runs against anything by default, even in active mode.
+
+### Exercising every scanner against one target
+
+To get real coverage (not just "ran, found nothing because untested") against
+a target you're authorized to actively test:
+
+```yaml
+target:
+  name: "full-coverage-check"
+  scope:
+    allow: ["your-target.example.com"]
+  seed_urls: ["https://your-target.example.com/"]
+  auth_contexts:
+    - label: user_a
+      kind: header
+      name: Authorization
+      env_var: SENTINEL_AUTH_USER_A
+      owned_id: "123"          # an object user_a genuinely owns
+    - label: user_b
+      kind: header
+      name: Authorization
+      env_var: SENTINEL_AUTH_USER_B
+      owned_id: "456"          # an object user_b genuinely owns
+  race_condition_endpoints:
+    - path: "/api/your-single-use-endpoint"
+      method: POST
+      concurrency: 5
+      max_expected_successes: 1
+  oob:
+    enabled: true
+    callback_base_url: "https://your-oob-listener.example.com"
+scan:
+  mode: active
+storage_path: "full-coverage.db"
+```
+
+Then run the full lifecycle by hand (`scan quickstart` doesn't expose
+`auth_contexts`/`race_condition_endpoints`/`oob`, so a hand-written config is
+needed for full coverage, not the one-URL quick path):
+
+```bash
+sentinel scan create --config this-config.yaml
+sentinel scan crawl <scan_id> --config this-config.yaml
+sentinel scan discover-js <scan_id> --config this-config.yaml
+sentinel scan classify <scan_id> --config this-config.yaml
+sentinel scan test <scan_id> --config this-config.yaml
+```
+
+The coverage summary printed at the end of `scan test` tells you directly
+whether every scanner you intended to exercise actually ran.
+
+### Coverage is also persisted — visible in the dashboard and generated reports
+
+The CLI coverage summary above is backed by a real database table
+(`ScannerCoverage`, `app/storage/models.py`) written once at the end of
+`scan test` via `ScannerCoverageRepository`. This means the same
+ran/errored/skipped_mode/never_attempted breakdown is also:
+
+- Shown on the dashboard's scan overview page (`/scans/{id}`), under a
+  "Scanner Coverage" section — present whenever coverage was recorded for
+  that scan, omitted entirely for scans run before this existed or that
+  haven't reached the test stage yet.
+- Included in every generated report: a `scanner_coverage` array in
+  `report.json`, a "Scanner Coverage" table in `report.md`, and the same
+  table in `report.html`.
+
+So "did SENTINEL actually test everything I expected against this target" is
+answerable from the report file alone, without needing to re-run the scan
+and watch CLI stdout.
+
+This is a brand-new table, not a new column on an existing one — added
+specifically so it works against a database file from before this feature
+existed, with no separate migration step (see `ScannerCoverage`'s model
+docstring for why that distinction matters in a codebase with no migration
+framework).

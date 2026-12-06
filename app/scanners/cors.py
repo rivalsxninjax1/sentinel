@@ -9,8 +9,11 @@ Single GET request, no state change — SAFE mode.
 
 from __future__ import annotations
 
+import httpx
+
 from app.core.http_client import SentinelHTTPClient
 from app.scanners.base import DeterministicScanner, ScanTarget
+from app.scope.engine import ScopeViolation
 from app.tools.models import NormalizedFinding
 
 _SPOOFED_ORIGIN = "https://sentinel-cors-test.invalid"
@@ -24,7 +27,14 @@ class CORSScanner(DeterministicScanner):
     async def scan(
         self, target: ScanTarget, http_client: SentinelHTTPClient
     ) -> list[NormalizedFinding]:
-        response = await http_client.get(target.url, headers={"Origin": _SPOOFED_ORIGIN})
+        try:
+            response = await http_client.get(target.url, headers={"Origin": _SPOOFED_ORIGIN})
+        except (httpx.HTTPError, ScopeViolation):
+            # See security_headers.py's identical fix for why this matters:
+            # an uncaught exception here looked like "never attempted" rather
+            # than "ran, hit a connection error" in scan test's coverage
+            # summary.
+            return []
 
         acao = response.headers.get("access-control-allow-origin", "")
         acac = response.headers.get("access-control-allow-credentials", "").lower() == "true"

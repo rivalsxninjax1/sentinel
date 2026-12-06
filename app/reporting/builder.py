@@ -16,8 +16,13 @@ from datetime import UTC, datetime
 
 from app.reporting.disposition import approximate_cvss, disposition
 from app.reporting.knowledge_base import get_knowledge
-from app.reporting.models import CorrelationSummary, ReportData, ReportFinding
-from app.storage.repository import FindingsRepository, ScanRepository, TargetRepository
+from app.reporting.models import CorrelationSummary, ReportData, ReportFinding, ScannerCoverageSummary
+from app.storage.repository import (
+    FindingsRepository,
+    ScanRepository,
+    ScannerCoverageRepository,
+    TargetRepository,
+)
 
 
 class ReportBuilder:
@@ -26,10 +31,17 @@ class ReportBuilder:
         scan_repo: ScanRepository,
         target_repo: TargetRepository,
         findings_repo: FindingsRepository,
+        coverage_repo: ScannerCoverageRepository | None = None,
     ) -> None:
         self._scans = scan_repo
         self._targets = target_repo
         self._findings = findings_repo
+        # Optional, defaults to None: every existing caller that constructs a
+        # ReportBuilder without it keeps working exactly as before, just with
+        # an empty scanner_coverage list in the resulting ReportData — the
+        # same graceful-degradation pattern as everything else in this
+        # codebase when an optional dependency isn't wired up.
+        self._coverage = coverage_repo
 
     async def build(self, scan_id: str) -> ReportData:
         scan = await self._scans.get(scan_id)
@@ -94,6 +106,14 @@ class ReportBuilder:
             summary_by_disposition[rf.disposition] = summary_by_disposition.get(rf.disposition, 0) + 1
             summary_by_severity[rf.severity] = summary_by_severity.get(rf.severity, 0) + 1
 
+        scanner_coverage: list[ScannerCoverageSummary] = []
+        if self._coverage is not None:
+            coverage_rows = await self._coverage.list_for_scan(scan_id)
+            scanner_coverage = [
+                ScannerCoverageSummary(scanner_name=row.scanner_name, status=row.status)
+                for row in coverage_rows
+            ]
+
         return ReportData(
             scan_id=scan_id,
             target_name=target.name if target else "unknown",
@@ -103,4 +123,5 @@ class ReportBuilder:
             excluded_false_positives=excluded,
             summary_by_disposition=summary_by_disposition,
             summary_by_severity=summary_by_severity,
+            scanner_coverage=scanner_coverage,
         )

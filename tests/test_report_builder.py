@@ -6,6 +6,7 @@ from app.storage.repository import (
     AttackSurfaceRepository,
     FindingsRepository,
     ScanRepository,
+    ScannerCoverageRepository,
     TargetRepository,
 )
 from app.tools.models import NormalizedFinding
@@ -127,3 +128,64 @@ async def test_build_raises_for_unknown_scan(tmp_path):
             await builder.build("nonexistent-scan-id")
 
     await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_scanner_coverage_empty_by_default_backward_compat(tmp_path):
+    """ReportBuilder constructed without a coverage_repo (every pre-existing
+    call site, until app/cli/main.py's scan report was updated) must keep
+    working exactly as before — empty scanner_coverage, not an error."""
+    db_path = tmp_path / "test.db"
+    engine = get_engine(str(db_path))
+    await init_db(engine)
+    session_factory = make_session_factory(engine)
+
+    async with session_scope(session_factory) as session:
+        target = await TargetRepository(session).create(
+            "cov-report-target", {"allow": ["app.example.com"], "deny": []}
+        )
+        scan = await ScanRepository(session).create(target.id, "active", {})
+        scan_id = scan.id
+
+    async with session_scope(session_factory) as session:
+        builder = ReportBuilder(
+            ScanRepository(session), TargetRepository(session), FindingsRepository(session)
+        )
+        report = await builder.build(scan_id)
+
+    await engine.dispose()
+    assert report.scanner_coverage == []
+
+
+@pytest.mark.asyncio
+async def test_scanner_coverage_populated_when_repo_provided(tmp_path):
+    db_path = tmp_path / "test.db"
+    engine = get_engine(str(db_path))
+    await init_db(engine)
+    session_factory = make_session_factory(engine)
+
+    async with session_scope(session_factory) as session:
+        target = await TargetRepository(session).create(
+            "cov-report-target-2", {"allow": ["app.example.com"], "deny": []}
+        )
+        scan = await ScanRepository(session).create(target.id, "active", {})
+        await ScannerCoverageRepository(session).record_coverage(
+            scan.id,
+            all_registered_names={"reflected_xss", "ssti"},
+            names_run={"reflected_xss"},
+            names_skipped_mode={"ssti"},
+            names_errored=set(),
+        )
+        scan_id = scan.id
+
+    async with session_scope(session_factory) as session:
+        builder = ReportBuilder(
+            ScanRepository(session), TargetRepository(session), FindingsRepository(session),
+            ScannerCoverageRepository(session),
+        )
+        report = await builder.build(scan_id)
+
+    await engine.dispose()
+
+    by_name = {row.scanner_name: row.status for row in report.scanner_coverage}
+    assert by_name == {"reflected_xss": "ran", "ssti": "skipped_mode"}

@@ -18,6 +18,7 @@ Later phases attach real dashboard/research behavior beyond this scaffolding.
 from __future__ import annotations
 
 import asyncio
+import sys
 from pathlib import Path
 from urllib.parse import urljoin
 
@@ -30,15 +31,34 @@ from app.core.http_client import SentinelHTTPClient
 from app.core.lifecycle import ScanLifecycle, ScanState
 from app.core.logging import configure_logging, get_logger
 from app.core.rate_limiter import RateLimiter
-from app.core.test_orchestrator import TestOrchestrator
+from app.core.test_orchestrator import RaceConditionAllowlistEntry, TestOrchestrator
+from app.dashboard.quickscan import (
+    DEFAULT_QUICKSCAN_CLASSIFY_MAX_ITEMS,
+    STAGE_TIMEOUTS,
+    QuickScanError,
+    build_temp_config,
+    parse_target_input,
+    run_scan_create,
+)
+from app.tools.process import default_process_runner
 from app.oob.client import OOBClient
 from app.oob.listener import OOBListener
 from app.crawler.browser import BrowserDiscovery, BrowserEngine, BrowserUnavailable
 from app.crawler.crawler import Crawler
+from app.discovery.subdomains import (
+    SubdomainError,
+    derive_roots,
+    enumerate_subdomains,
+    validate_domain,
+)
+from app.discovery.url_normalizer import host_key
 from app.intelligence.javascript import JSExtractionResult, extract_from_js
+from app.intelligence.advisories import advisories_to_findings
+from app.intelligence.secrets import SecretMatch, scan_js_for_secrets
 from app.intelligence.reasoning import SecurityReasoningEngine
 from app.llm.ollama_provider import OllamaProvider
 from app.reporting.builder import ReportBuilder
+from app.reporting.models import AIAnalysisSummary
 from app.reporting.renderers import html_renderer, json_renderer, markdown_renderer
 from app.scanners.registry import build_default_scanners
 from app.scope.engine import ScopeEngine, ScopeViolation
@@ -48,8 +68,11 @@ from app.storage.repository import (
     FindingsRepository,
     IntelligenceRepository,
     ScanRepository,
+    ScannerCoverageRepository,
+    SubdomainRepository,
     TargetRepository,
 )
+from app.tools.models import NormalizedFinding
 from app.tools.registry import build_default_registry
 from app.verification.correlation import CorrelationEngine
 from app.verification.engine import VerificationEngine
@@ -216,7 +239,7 @@ def scan_crawl(
             target = await targets.get(scan_record.target_id)
 
             for page in summary.pages:
-                hostname = httpx.URL(page.url).host
+                hostname = host_key(page.url)
                 host = await attack_surface.get_or_create_host(target.id, hostname, scan_id)
 
                 path = httpx.URL(page.url).path or "/"
@@ -322,8 +345,10 @@ def scan_discover_js(
         source_maps_found = 0
         browser_requests_found = 0
         browser_used = False
+        secrets_found = 0
 
         js_results: list[tuple[str, JSExtractionResult]] = []  # (source_url, result)
+        secret_results: list[tuple[str, list[SecretMatch]]] = []  # (source_url, matches)
         script_urls: set[str] = set()
         browser_discoveries: list[tuple[str, BrowserDiscovery]] = []
 
@@ -334,6 +359,10 @@ def scan_discover_js(
             for page in summary.pages:
                 for text in page.inline_scripts:
                     js_results.append((page.url, extract_from_js(text)))
+                    inline_secrets = scan_js_for_secrets(text)
+                    if inline_secrets:
+                        secret_results.append((page.url, inline_secrets))
+                        secrets_found += len(inline_secrets)
                 script_urls.update(page.script_urls)
 
             for script_url in script_urls:
@@ -348,6 +377,10 @@ def scan_discover_js(
                 if result.source_map_url:
                     source_maps_found += 1
                 js_results.append((script_url, result))
+                script_secrets = scan_js_for_secrets(response.text)
+                if script_secrets:
+                    secret_results.append((script_url, script_secrets))
+                    secrets_found += len(script_secrets)
 
             if BrowserEngine.is_available():
                 browser_used = True
@@ -366,7 +399,7 @@ def scan_discover_js(
             attack_surface = AttackSurfaceRepository(session)
 
             for source_url, result in js_results:
-                hostname = httpx.URL(source_url).host
+                hostname = host_key(source_url)
                 host = await attack_surface.get_or_create_host(target_id, hostname, scan_id)
 
                 for route in result.routes:
@@ -389,7 +422,7 @@ def scan_discover_js(
                 matching = next((r for u, r in js_results if u == script_url), None)
                 if matching is None:
                     continue  # not actually fetched (e.g. out of scope, or fetch failed)
-                hostname = httpx.URL(script_url).host
+                hostname = host_key(script_url)
                 host = await attack_surface.get_or_create_host(target_id, hostname, scan_id)
                 has_map = bool(matching.source_map_url)
                 map_url = urljoin(script_url, matching.source_map_url) if has_map else None
@@ -398,12 +431,47 @@ def scan_discover_js(
                 )
 
             for seed_url, discovery in browser_discoveries:
-                hostname = httpx.URL(seed_url).host
+                hostname = host_key(seed_url)
                 host = await attack_surface.get_or_create_host(target_id, hostname, scan_id)
                 for req_url in discovery.requests_in_scope:
                     req_path = httpx.URL(req_url).path or "/"
                     await attack_surface.get_or_create_endpoint(
                         host.id, req_path, "GET", scan_id, source="browser"
+                    )
+
+            findings_repo = FindingsRepository(session)
+            for source_url, secret_matches in secret_results:
+                hostname = host_key(source_url)
+                host = await attack_surface.get_or_create_host(target_id, hostname, scan_id)
+                source_path = httpx.URL(source_url).path or "/"
+                endpoint = await attack_surface.get_or_create_endpoint(
+                    host.id, source_path, "GET", scan_id, source="javascript"
+                )
+                test = await findings_repo.create_test(
+                    scan_id=scan_id,
+                    endpoint_id=endpoint.id,
+                    vulnerability_class="information_exposure",
+                    scanner_name="js_secret_scan",
+                )
+                for secret_match in secret_matches:
+                    finding = NormalizedFinding(
+                        tool_name="js_secret_scan",
+                        tool_version=None,
+                        title=f"Potential hardcoded secret in JavaScript: {secret_match.kind}",
+                        severity="high" if secret_match.confidence == "high" else "medium",
+                        matched_endpoint=source_url,
+                        raw_output=(
+                            f"{secret_match.pattern_description}: {secret_match.redacted} "
+                            "(value redacted — never persisted in full)"
+                        ),
+                        metadata={
+                            "vulnerability_class": "information_exposure",
+                            "confidence": secret_match.confidence,
+                            "secret_kind": secret_match.kind,
+                        },
+                    )
+                    await findings_repo.create_finding_from_normalized(
+                        scan_id, test.id, finding, confidence=secret_match.confidence
                     )
 
         browser_summary = (
@@ -414,7 +482,8 @@ def scan_discover_js(
         typer.echo(
             f"JS discovery complete: {scripts_found} scripts fetched, "
             f"{js_routes_found} routes / {graphql_found} graphql / {websocket_found} websocket "
-            f"endpoints found, {source_maps_found} source maps detected. "
+            f"endpoints found, {source_maps_found} source maps detected, "
+            f"{secrets_found} potential secret(s) flagged (values redacted). "
             f"Browser discovery: {browser_summary}."
         )
 
@@ -458,14 +527,22 @@ def scan_classify(
                 raise typer.Exit(code=1)
             target_id = scan_record.target_id
 
-        provider = OllamaProvider(
-            base_url=cfg.llm.base_url, model=cfg.llm.model, temperature=cfg.llm.temperature
-        )
+        provider: OllamaProvider | None = None
         ai_available = False
-        try:
-            ai_available = await provider.check_availability()
-        except Exception as exc:
-            logger.info("llm_availability_check_failed", error=str(exc))
+        if cfg.llm.classify_enabled:
+            provider = OllamaProvider(
+                base_url=cfg.llm.base_url, model=cfg.llm.model, temperature=cfg.llm.temperature,
+                timeout=cfg.llm.timeout,
+            )
+            try:
+                ai_available = await provider.check_availability()
+            except Exception as exc:
+                logger.info("llm_availability_check_failed", error=str(exc))
+        # When classify_enabled is False (the default — see
+        # app/config/settings.py's LLMConfig.classify_enabled docstring for
+        # why), skip constructing a provider or attempting any network call at
+        # all: every item goes straight to fallback/heuristic classification,
+        # and this stage completes without waiting on an LLM.
 
         reasoning_engine = SecurityReasoningEngine(provider if ai_available else None)
 
@@ -539,10 +616,19 @@ def scan_classify(
             lifecycle.advance()  # DISCOVERY -> INTELLIGENCE
             await scans.update_status(scan_id, lifecycle.state.value)
 
-        await provider.aclose()
+        if provider is not None:
+            await provider.aclose()
 
         diagnostic = ""
-        if not ai_available:
+        if not cfg.llm.classify_enabled:
+            diagnostic = (
+                "\n[i] AI classification is disabled (llm.classify_enabled: false, "
+                "the default) — every item used fallback, same as intended. See "
+                "docs/ollama.md's \"Post-scan analysis\" section for where AI is "
+                "used instead (scan report's executive summary/verdict). Set "
+                "llm.classify_enabled: true in your config to opt back into this."
+            )
+        elif not ai_available:
             diagnostic = (
                 f"\n[!] Ollama was unreachable at {cfg.llm.base_url!r} — every "
                 f"classification used fallback. Check that `ollama serve` is running."
@@ -556,10 +642,15 @@ def scan_classify(
                 f"'llama3.1:8b' vs 'llama3.1:8b-instruct-q4_K_M')."
             )
 
+        if not cfg.llm.classify_enabled:
+            availability_note = " — AI classification disabled"
+        elif not ai_available:
+            availability_note = " — LLM unreachable"
+        else:
+            availability_note = ""
         typer.echo(
             f"Classified {classified_count} endpoint/parameter pairs "
-            f"({ai_count} via AI, {fallback_count} fallback"
-            f"{' — LLM unreachable' if not ai_available else ''}). "
+            f"({ai_count} via AI, {fallback_count} fallback{availability_note}). "
             f"Scan advanced to INTELLIGENCE.{diagnostic}"
         )
 
@@ -572,11 +663,18 @@ def scan_test(
     config: str = typer.Option(..., "--config", "-c"),
     max_parameters: int = typer.Option(200, help="Cap on how many parameters get parameter-level scanners."),
 ) -> None:
-    """Phase 6 — Detection: run deterministic scanners (security headers,
-    information exposure, open redirect, reflected XSS, path traversal,
-    error-based SQLi) against every discovered host/endpoint/parameter, subject to
-    scan mode (docs/architecture.md §29 — PASSIVE/SAFE/ACTIVE gate which scanners
-    run at all). Persists Test/Finding/Evidence records.
+    """Phases 6-9b — Detection: run every registered deterministic scanner
+    (app/scanners/registry.py's build_default_scanners() — currently 21:
+    security headers, information exposure, CORS, JWT weakness, open redirect,
+    reflected XSS, path traversal, error-based SQLi, SSRF, SSTI, IDOR/BOLA
+    candidate + identity + role-swap authorization, CSRF, file upload, XXE,
+    mass assignment, GraphQL introspection, WebSocket auth, HTTP method
+    enumeration, and race condition) against every discovered
+    host/endpoint/parameter, subject to scan mode (docs/architecture.md §29 —
+    PASSIVE/SAFE/ACTIVE gate which scanners run at all) and, for
+    role_swap_authorization and race_condition specifically, additional
+    operator opt-in (see docs/scanners.md). Persists Test/Finding/Evidence
+    records.
 
     Every finding this produces is a CANDIDATE, never a confirmed vulnerability —
     confidence is always "low" or "info"/"high" (for objective facts like a missing
@@ -643,9 +741,17 @@ def scan_test(
                     cfg.target.oob.callback_base_url, cfg.storage_path, cfg.target.oob.wait_seconds
                 )
 
+        race_condition_allowlist = [
+            RaceConditionAllowlistEntry(
+                path=e.path, method=e.method, concurrency=e.concurrency,
+                max_expected_successes=e.max_expected_successes,
+            )
+            for e in cfg.target.race_condition_endpoints
+        ]
         orchestrator = TestOrchestrator(
             scanners=build_default_scanners(), mode=mode, auth_contexts=auth_contexts,
             oob_client=oob_client, scan_id=scan_id,
+            race_condition_allowlist=race_condition_allowlist,
         )
 
         findings_to_persist: list[tuple[str, str | None, object]] = []  # (endpoint_id, parameter_id, NormalizedFinding)
@@ -653,6 +759,13 @@ def scan_test(
         total_scanners_skipped = 0
         errors: list[str] = []
         parameters_tested = 0
+        # Per-NAME coverage across the WHOLE scan (every host/endpoint/parameter/
+        # form-level call combined) — see OrchestrationResult's docstring for why
+        # the aggregate ints above can't answer "did scanner X run at all?" on
+        # their own. Printed as a coverage summary at the end of this command.
+        all_scanner_names_run: set[str] = set()
+        all_scanner_names_skipped_mode: set[str] = set()
+        all_scanner_names_errored: set[str] = set()
 
         async with SentinelHTTPClient(scope=scope, rate_limiter=rate_limiter) as http_client:
             async with session_scope(session_factory) as session:
@@ -661,9 +774,20 @@ def scan_test(
 
                 for host in hosts:
                     host_root = f"{default_scheme}://{host.hostname}/"
+                    # Phase 9c: version advisories from technologies the crawl
+                    # already fingerprinted — offline, no extra requests.
+                    stored_technologies = await attack_surface.list_technologies_for_host(host.id)
+                    for advisory_finding in advisories_to_findings(
+                        host_root,
+                        [(t.name, t.version, t.confidence, t.source) for t in stored_technologies],
+                    ):
+                        findings_to_persist.append((None, None, advisory_finding, host))
                     host_result = await orchestrator.run_host_level(host_root, http_client)
                     total_scanners_run += host_result.scanners_run
                     total_scanners_skipped += host_result.scanners_skipped_mode
+                    all_scanner_names_run |= host_result.scanner_names_run
+                    all_scanner_names_skipped_mode |= host_result.scanner_names_skipped_mode
+                    all_scanner_names_errored |= host_result.scanner_names_errored
                     errors.extend(host_result.errors)
                     for finding in host_result.findings:
                         # Host-level findings aren't tied to one endpoint; attach to
@@ -689,6 +813,9 @@ def scan_test(
                         )
                         total_scanners_run += endpoint_result.scanners_run
                         total_scanners_skipped += endpoint_result.scanners_skipped_mode
+                        all_scanner_names_run |= endpoint_result.scanner_names_run
+                        all_scanner_names_skipped_mode |= endpoint_result.scanner_names_skipped_mode
+                        all_scanner_names_errored |= endpoint_result.scanner_names_errored
                         errors.extend(endpoint_result.errors)
                         for finding in endpoint_result.findings:
                             findings_to_persist.append((endpoint.id, None, finding, None))
@@ -702,6 +829,9 @@ def scan_test(
                             )
                             total_scanners_run += param_result.scanners_run
                             total_scanners_skipped += param_result.scanners_skipped_mode
+                            all_scanner_names_run |= param_result.scanner_names_run
+                            all_scanner_names_skipped_mode |= param_result.scanner_names_skipped_mode
+                            all_scanner_names_errored |= param_result.scanner_names_errored
                             errors.extend(param_result.errors)
                             for finding in param_result.findings:
                                 findings_to_persist.append((endpoint.id, param.id, finding, None))
@@ -717,6 +847,9 @@ def scan_test(
                             )
                             total_scanners_run += form_result.scanners_run
                             total_scanners_skipped += form_result.scanners_skipped_mode
+                            all_scanner_names_run |= form_result.scanner_names_run
+                            all_scanner_names_skipped_mode |= form_result.scanner_names_skipped_mode
+                            all_scanner_names_errored |= form_result.scanner_names_errored
                             errors.extend(form_result.errors)
                             for finding in form_result.findings:
                                 findings_to_persist.append((endpoint.id, None, finding, None))
@@ -745,6 +878,15 @@ def scan_test(
                 await findings_repo.create_finding_from_normalized(scan_id, test_record.id, finding)
                 findings_created += 1
 
+            all_registered_scanner_names = {s.name for s in build_default_scanners()}
+            await ScannerCoverageRepository(session).record_coverage(
+                scan_id,
+                all_registered_scanner_names,
+                all_scanner_names_run,
+                all_scanner_names_skipped_mode,
+                all_scanner_names_errored,
+            )
+
             scans = ScanRepository(session)
             lifecycle = ScanLifecycle(ScanState.PRIORITIZED)
             lifecycle.advance()  # PRIORITIZED -> TESTING
@@ -757,6 +899,66 @@ def scan_test(
             f"{f', {len(errors)} scanner errors' if errors else ''}. "
             f"Scan advanced to TESTING."
         )
+
+        # Per-scanner coverage summary: answers "did scanner X actually run
+        # against this scan?" directly, rather than leaving the operator to
+        # infer it from finding counts alone (0 findings from a scanner that
+        # ran is indistinguishable from a scanner that never ran at all,
+        # purely from the findings table) — see OrchestrationResult's
+        # docstring in app/core/test_orchestrator.py for the full rationale.
+        never_attempted = (
+            all_registered_scanner_names
+            - all_scanner_names_run
+            - all_scanner_names_skipped_mode
+            - all_scanner_names_errored
+        )
+        typer.echo("\nScanner coverage for this scan:")
+        for name in sorted(all_registered_scanner_names):
+            # Checked in this order deliberately: a scanner that errored on
+            # some calls but still succeeded on others should show as "ran"
+            # (the operator cares that it worked at all), but one that ONLY
+            # ever errored must say so plainly rather than being folded into
+            # "ran" (misleadingly implies 0 findings means a clean check) or
+            # "never attempted" (actively wrong — it DID run, see logs).
+            if name in all_scanner_names_run:
+                status = "ran"
+            elif name in all_scanner_names_errored:
+                status = "ran, but errored every time (see logs above for details)"
+            elif name in all_scanner_names_skipped_mode:
+                status = "skipped (mode too low)"
+            else:
+                status = "never attempted (no matching host/endpoint/parameter/form)"
+            typer.echo(f"  {name:32s} {status}")
+        if "role_swap_authorization" in all_scanner_names_run:
+            typer.echo(
+                "\nNote: role_swap_authorization ran, but only produces findings when "
+                "target.auth_contexts has >=2 identities each with a distinct owned_id "
+                "configured (docs/scanners.md) — 0 findings from it may just mean that "
+                "wasn't configured, not that no issue exists."
+            )
+        if "race_condition" in all_scanner_names_run:
+            # Note this unconditionally whenever it ran, not just when mode-
+            # skipped: in practice race_condition almost always shows "ran"
+            # even with zero config, since it executes as a no-op (scan()
+            # returns [] immediately) whenever target.race_condition_config is
+            # unset — exactly the same situation as role_swap_authorization
+            # above. An earlier version of this note only fired on mode-skip
+            # or never-attempted, which meant it essentially never printed in
+            # the most common real case (active mode, no endpoints
+            # configured) — caught by re-running this exact scenario live
+            # against a real target after adding the note.
+            typer.echo(
+                "\nNote: race_condition ran, but only produces findings for endpoints "
+                "explicitly listed in target.race_condition_endpoints (exact path+method, "
+                "docs/scanners.md) — 0 findings from it may just mean nothing was "
+                "configured, not that no race condition exists."
+            )
+        elif "race_condition" in all_scanner_names_skipped_mode:
+            typer.echo(
+                "\nNote: race_condition was skipped (requires active mode) — it also "
+                "needs an explicit entry in target.race_condition_endpoints to ever "
+                "produce findings even in active mode (docs/scanners.md)."
+            )
 
     asyncio.run(_run())
 
@@ -888,12 +1090,26 @@ def scan_report(
         "all", "--format", help="One of: json, markdown, html, all"
     ),
     output_dir: str = typer.Option("reports", help="Directory to write report file(s) into"),
+    ai_analysis: bool = typer.Option(
+        True, "--ai-analysis/--no-ai-analysis",
+        help="Attempt one AI call synthesizing the whole finding set into an "
+        "executive summary, verdict, and prioritized next steps (see "
+        "docs/ollama.md). Unlike classify's N-calls-per-endpoint, this is a "
+        "single bounded call; an unavailable/misbehaving LLM is skipped "
+        "silently (no error, no report delay beyond one call's timeout) — "
+        "same fallback discipline as everywhere else AI is used in SENTINEL.",
+    ),
 ) -> None:
     """Phase 10 — Reporting: assembles every Finding into a report, distinguishing
     Confirmed/Likely/Potential/Informational/Requires Manual Verification (never
     "Confirmed" in practice — see app/reporting/disposition.py), excludes false
     positives from the main report (listed separately for audit-trail
     transparency), and writes JSON/Markdown/HTML output.
+
+    Also attempts one AI-generated executive summary + verdict + prioritized
+    next steps over the whole finding set (app/intelligence/reasoning.py's
+    analyze_scan_results) unless --no-ai-analysis is passed or no LLM is
+    reachable, in which case the report simply omits that section.
 
     Scan must be in CORRELATING. Advances CORRELATING -> REPORTING -> COMPLETE —
     this is the final lifecycle stage."""
@@ -929,9 +1145,36 @@ def scan_report(
 
         async with session_scope(session_factory) as session:
             builder = ReportBuilder(
-                ScanRepository(session), TargetRepository(session), FindingsRepository(session)
+                ScanRepository(session), TargetRepository(session), FindingsRepository(session),
+                ScannerCoverageRepository(session),
             )
             report = await builder.build(scan_id)
+
+            if ai_analysis and report.findings:
+                # Only bother if there's something to synthesize — an empty
+                # finding set doesn't need an AI-generated "no issues found"
+                # paragraph a template string says just as well, for free.
+                provider = OllamaProvider(
+                    base_url=cfg.llm.base_url, model=cfg.llm.model,
+                    temperature=cfg.llm.temperature, timeout=cfg.llm.timeout,
+                )
+                try:
+                    llm_available = await provider.check_availability()
+                except Exception as exc:
+                    logger.info("ai_analysis_availability_check_failed", error=str(exc))
+                    llm_available = False
+
+                if llm_available:
+                    reasoning_engine = SecurityReasoningEngine(provider)
+                    outcome = await reasoning_engine.analyze_scan_results(report)
+                    if outcome.analysis is not None:
+                        report.ai_analysis = AIAnalysisSummary(
+                            overall_verdict=outcome.analysis.overall_verdict.value,
+                            executive_summary=outcome.analysis.executive_summary,
+                            prioritized_next_steps=outcome.analysis.prioritized_next_steps,
+                            key_themes=outcome.analysis.key_themes,
+                        )
+                await provider.aclose()
 
             scan_dir = Path(output_dir) / scan_id
             scan_dir.mkdir(parents=True, exist_ok=True)
@@ -955,10 +1198,15 @@ def scan_report(
             lifecycle.advance()  # REPORTING -> COMPLETE
             await scans.update_status(scan_id, lifecycle.state.value)
 
+        ai_note = (
+            f" AI analysis: {report.ai_analysis.overall_verdict} verdict."
+            if report.ai_analysis is not None
+            else " AI analysis: skipped (unavailable or disabled)."
+        )
         typer.echo(
             f"Report generated: {len(report.findings)} findings "
             f"({len(report.excluded_false_positives)} false positives excluded). "
-            f"Wrote: {', '.join(written_files)}. Scan COMPLETE."
+            f"Wrote: {', '.join(written_files)}. Scan COMPLETE.{ai_note}"
         )
 
     asyncio.run(_run())
@@ -986,6 +1234,276 @@ def scan_status(
                 f"status={scan_record.status} stopped_reason={scan_record.stopped_reason}"
             )
         await engine.dispose()
+
+    asyncio.run(_run())
+
+
+@scan_app.command("quickstart")
+def scan_quickstart(
+    target: str = typer.Argument(..., help="A URL or hostname, e.g. https://app.example.com"),
+    mode: str = typer.Option("passive", "--mode", help="passive | safe | active"),
+    storage_path: str = typer.Option("sentinel.db", help="SQLite DB path for this scan"),
+    ollama_model: str = typer.Option(
+        "", "--ollama-model", help="Ollama model tag; auto-detected from `ollama list` if omitted"
+    ),
+    ollama_base_url: str = typer.Option("http://localhost:11434", "--ollama-base-url"),
+    output_format: str = typer.Option("all", "--format", help="One of: json, markdown, html, all"),
+    output_dir: str = typer.Option("reports", help="Directory to write report file(s) into"),
+    classify_max_items: int = typer.Option(
+        DEFAULT_QUICKSCAN_CLASSIFY_MAX_ITEMS, "--classify-max-items",
+        help="Cap on endpoint/parameter pairs to classify. Kept low by default so "
+        "the classify stage stays bounded regardless of target size or local model "
+        "speed — raise it (or run `scan classify --max-items N` directly afterward, "
+        "with no stage timeout) for more thorough AI classification.",
+    ),
+    ai_analysis: bool = typer.Option(
+        False, "--ai-analysis/--no-ai-analysis",
+        help="Attempt scan report's one-call post-scan AI verdict/executive-summary "
+        "as this pipeline's final step. Defaults to OFF here specifically — quick-"
+        "scan is meant to run fast with no Ollama dependency at all; the per-"
+        "endpoint classify stage already defaults to disabled for the same reason "
+        "(llm.classify_enabled in your config). Run `scan report --ai-analysis` "
+        "directly afterward (no stage timeout) if you want the verdict.",
+    ),
+) -> None:
+    """Run the ENTIRE scan lifecycle end-to-end from nothing but a URL —
+    create -> crawl -> discover-js -> classify -> test -> verify -> report — in one
+    terminal command, no config file to hand-write first.
+
+    This is the exact same code path as the dashboard's quick-scan (POST
+    /scans/quick-start, app/dashboard/quickscan.py): a temp YAML config gets
+    written with `target.scope.allow` set to the URL's own hostname (so scope
+    stays as narrow as a single-target scan should be) and the scan then runs as
+    an ordinary sequence of `sentinel scan <stage>` subprocess calls — nothing
+    about scope enforcement, mode gating, or lifecycle transitions is bypassed or
+    special-cased for this command. Unlike the dashboard's version (which
+    schedules the pipeline as a background task and returns immediately), this
+    command runs it synchronously and prints progress after each stage, since a
+    terminal invocation is naturally something the operator waits on.
+
+    Defaults to `mode=passive` — the safest starting point per
+    docs/architecture.md's mode discipline — not `active`. Pass `--mode active`
+    explicitly once you're ready for scanners that send real payloads (SQLi,
+    XSS, SSTI, etc.) and, if you've configured `race_condition_endpoints` or
+    `auth_contexts` with `owned_id` by hand-editing the generated temp config
+    beforehand, the Phase 9b scanners.
+
+    Prints the scan ID and generated report paths at the end so you have
+    everything needed to re-run any single stage by hand afterward
+    (`sentinel scan status <scan_id> --config <path>` etc.) if something needs
+    re-investigation.
+    """
+
+    async def _run() -> None:
+        try:
+            target_name, hostname, seed_url = parse_target_input(target)
+        except QuickScanError as exc:
+            typer.echo(str(exc), err=True)
+            raise typer.Exit(code=1)
+
+        typer.echo(f"Target: {seed_url}  (scope: {hostname})  mode: {mode}")
+
+        try:
+            config_path = await build_temp_config(
+                target_name=target_name,
+                hostname=hostname,
+                seed_url=seed_url,
+                mode=mode,
+                storage_path=storage_path,
+                ollama_model=ollama_model or None,
+                ollama_base_url=ollama_base_url,
+            )
+        except QuickScanError as exc:
+            typer.echo(str(exc), err=True)
+            raise typer.Exit(code=1)
+
+        try:
+            typer.echo("Creating scan...")
+            scan_id = await run_scan_create(config_path)
+            typer.echo(f"Created scan {scan_id}")
+
+            for stage in ("crawl", "discover-js", "classify", "test", "verify"):
+                stage_note = (
+                    f" (capped at {classify_max_items} endpoint/parameter pairs — one AI "
+                    "call each, can still take a while on a slow local model; re-run "
+                    "`scan classify --max-items N` directly afterward for full coverage, "
+                    "with no stage timeout)" if stage == "classify" else ""
+                )
+                typer.echo(f"Running: {stage} ...{stage_note}")
+                args = [
+                    sys.executable, "-m", "app.cli.main", "scan", stage, scan_id,
+                    "--config", str(config_path),
+                ]
+                if stage == "classify":
+                    args += ["--max-items", str(classify_max_items)]
+                returncode, stdout, stderr = await default_process_runner(
+                    args, STAGE_TIMEOUTS.get(stage, 300.0)
+                )
+                if stdout.strip():
+                    typer.echo(stdout.strip())
+                if returncode != 0:
+                    typer.echo(
+                        f"Stage {stage!r} failed (exit {returncode}): "
+                        f"{(stderr or stdout).strip()[:2000]}", err=True,
+                    )
+                    raise typer.Exit(code=1)
+
+            typer.echo("Running: report ...")
+            report_args = [
+                sys.executable, "-m", "app.cli.main", "scan", "report", scan_id,
+                "--config", str(config_path),
+                "--format", output_format, "--output-dir", output_dir,
+            ]
+            if not ai_analysis:
+                report_args += ["--no-ai-analysis"]
+            returncode, stdout, stderr = await default_process_runner(
+                report_args, STAGE_TIMEOUTS.get("report", 300.0)
+            )
+            if stdout.strip():
+                typer.echo(stdout.strip())
+            if returncode != 0:
+                typer.echo(
+                    f"Report stage failed (exit {returncode}): {(stderr or stdout).strip()[:2000]}",
+                    err=True,
+                )
+                raise typer.Exit(code=1)
+
+            typer.echo(f"\nDone. Scan ID: {scan_id}")
+            typer.echo(f"Config used (kept for reference): {config_path}")
+        finally:
+            pass  # config file is intentionally left on disk (not deleted) so the
+            # operator can inspect/re-run individual stages afterward — unlike the
+            # dashboard's background-task version, which deletes it once the
+            # pipeline finishes since the dashboard offers no way to reuse it.
+
+    asyncio.run(_run())
+
+
+@scan_app.command("subdomains")
+def scan_subdomains(
+    scan_id: str,
+    config: str = typer.Option(..., "--config", "-c"),
+    domain: str = typer.Option(
+        None,
+        "--domain",
+        help="Domain to enumerate. Must equal, contain, or sit under a host already in "
+        "target.scope.allow. Defaults to each in-scope host.",
+    ),
+    passive: bool = typer.Option(
+        True, "--passive/--no-passive",
+        help="Query certificate-transparency logs (crt.sh). Contacts crt.sh, never the target.",
+    ),
+    brute: bool = typer.Option(
+        False, "--brute/--no-brute",
+        help="Also resolve ~55 common labels via DNS. Sends DNS queries only, no HTTP.",
+    ),
+) -> None:
+    """Phase 9c — discover subdomain CANDIDATES and store them for review.
+
+    Nothing discovered here is added to scope or scanned. Review with
+    `scan subdomains-review`, then add approved hosts to target.scope.allow in your
+    config yourself — SENTINEL never edits scope on your behalf."""
+    cfg = _load_config(config)
+    configure_logging(cfg.log_level)
+    scope = ScopeEngine(allow=cfg.target.scope.allow, deny=cfg.target.scope.deny)
+
+    try:
+        roots = [validate_domain(domain, cfg.target.scope.allow)] if domain else derive_roots(
+            cfg.target.scope.allow
+        )
+    except SubdomainError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1)
+    if not roots:
+        typer.echo("No enumerable domain in target.scope.allow; pass --domain.", err=True)
+        raise typer.Exit(code=1)
+    if not passive and not brute:
+        typer.echo("Nothing to do: enable --passive and/or --brute.", err=True)
+        raise typer.Exit(code=1)
+    if passive:
+        typer.echo("Note: passive mode sends the domain name to crt.sh (third party).")
+
+    async def _run() -> None:
+        engine = get_engine(cfg.storage_path)
+        await init_db(engine)
+        session_factory = make_session_factory(engine)
+
+        async with session_scope(session_factory) as session:
+            scan_record = await ScanRepository(session).get(scan_id)
+            if scan_record is None:
+                typer.echo(f"No such scan: {scan_id}", err=True)
+                raise typer.Exit(code=1)
+            target_id = scan_record.target_id
+
+        total = 0
+        for root in roots:
+            notes: list[str] = []
+            results = await enumerate_subdomains(root, passive=passive, brute=brute, notes=notes)
+            for note in notes:
+                typer.echo(f"  [!] {note}")
+            async with session_scope(session_factory) as session:
+                repo = SubdomainRepository(session)
+                for result in results:
+                    in_scope = scope.check(f"https://{result.hostname}/").allowed
+                    await repo.upsert(
+                        target_id, scan_id, result.hostname,
+                        sorted(result.sources), result.ips, in_scope,
+                    )
+            live = sum(1 for r in results if r.ips)
+            typer.echo(f"{root}: {len(results)} candidate(s), {live} resolving.")
+            total += len(results)
+
+        async with session_scope(session_factory) as session:
+            candidates = await SubdomainRepository(session).list_for_target(target_id)
+        typer.echo(f"\n{total} found this run; {len(candidates)} stored for this target:")
+        for c in candidates:
+            ips = ",".join(c.resolved_ips) if c.resolved_ips else "no DNS answer"
+            scope_flag = "in scope" if c.in_scope else "NOT in scope"
+            typer.echo(f"  {c.hostname:40s} {c.status:9s} {scope_flag:13s} {ips}  [{'+'.join(c.sources)}]")
+        typer.echo(
+            "\nNone of these are scanned. To review: scan subdomains-review "
+            f"{scan_id} HOST... --approve|--reject --config {config}"
+        )
+
+    asyncio.run(_run())
+
+
+@scan_app.command("subdomains-review")
+def scan_subdomains_review(
+    scan_id: str,
+    hosts: list[str] = typer.Argument(..., help="Candidate hostname(s) to mark."),
+    config: str = typer.Option(..., "--config", "-c"),
+    approve: bool = typer.Option(True, "--approve/--reject"),
+) -> None:
+    """Record your decision on discovered subdomains.
+
+    Approving does NOT change scope. It prints the `target.scope.allow` lines to add
+    to your config; only after you add them will any scanner touch those hosts."""
+    cfg = _load_config(config)
+    configure_logging(cfg.log_level)
+    status = "approved" if approve else "rejected"
+
+    async def _run() -> None:
+        engine = get_engine(cfg.storage_path)
+        await init_db(engine)
+        session_factory = make_session_factory(engine)
+        changed: list[str] = []
+        async with session_scope(session_factory) as session:
+            scan_record = await ScanRepository(session).get(scan_id)
+            if scan_record is None:
+                typer.echo(f"No such scan: {scan_id}", err=True)
+                raise typer.Exit(code=1)
+            repo = SubdomainRepository(session)
+            for host in hosts:
+                if await repo.set_status(scan_record.target_id, host, status):
+                    changed.append(host.lower())
+                else:
+                    typer.echo(f"  [!] not a stored candidate: {host}", err=True)
+        typer.echo(f"Marked {len(changed)} host(s) {status}.")
+        if approve and changed:
+            typer.echo("\nTo make them scannable, add to target.scope.allow in your config:")
+            for host in changed:
+                typer.echo(f'    - "{host}"')
 
     asyncio.run(_run())
 
@@ -1061,7 +1579,7 @@ def oob_listen(
     port: int = typer.Option(8888, help="Port to listen on."),
     storage_path: str = typer.Option(..., "--storage-path", help="Same storage_path your scan's config uses."),
 ) -> None:
-    """Phase 12 — OOB callback system: runs a standalone listener that logs any
+    """OOB callback system: runs a standalone listener that logs any
     inbound HTTP request whose path matches /oob/<correlation_id>. Run this in
     its own terminal/session BEFORE starting a scan with target.oob.enabled set —
     it must stay running for the duration of any OOB-confirmed check.

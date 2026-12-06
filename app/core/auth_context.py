@@ -11,6 +11,16 @@ This is what makes real cross-identity IDOR/BOLA testing (docs/architecture.md �
 possible: `IdentityAuthorizationScanner` (Phase 8) needs at least two distinct
 identities to compare access with. Without any configured, it — like Phase 7's
 `idor_candidate` — degrades to "no comparison possible," never an error.
+
+`owned_id` (Phase 9b) is a further, optional, operator-declared fact: which
+specific object/account ID this identity genuinely owns in the target
+application. `RoleSwapAuthorizationScanner` (app/scanners/role_swap_authorization.py)
+uses it to recognize, from the URL alone, when a request targets a *known*
+identity's own object — enabling a stronger, more specific check than
+`IdentityAuthorizationScanner`'s "do all identities get an indistinguishable
+response" heuristic: "does a *different*, specific identity's own credentials
+succeed against *this* identity's *known* object." Still never labeled
+"confirmed" — see docs/scanners.md.
 """
 
 from __future__ import annotations
@@ -30,6 +40,7 @@ class AuthContextConfig:
     kind: str  # "header" | "cookie"
     name: str  # header name or cookie name
     env_var: str  # environment variable holding the credential value (never the value itself)
+    owned_id: str | None = None  # operator-declared: an ID this identity genuinely owns
 
 
 @dataclass(frozen=True)
@@ -38,6 +49,7 @@ class AuthenticationContext:
     kind: str
     name: str
     env_var: str
+    owned_id: str | None = None
 
     def resolve_value(self) -> str:
         value = os.environ.get(self.env_var)
@@ -68,4 +80,6 @@ class AuthenticationContext:
 
 
 def build_contexts(configs: list[AuthContextConfig]) -> list[AuthenticationContext]:
-    return [AuthenticationContext(c.label, c.kind, c.name, c.env_var) for c in configs]
+    return [
+        AuthenticationContext(c.label, c.kind, c.name, c.env_var, c.owned_id) for c in configs
+    ]

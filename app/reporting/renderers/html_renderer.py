@@ -48,8 +48,34 @@ def render(report: ReportData) -> str:
         f"<p><strong>Scan ID:</strong> {escape(report.scan_id)}<br>"
         f"<strong>Scan mode:</strong> {escape(report.scan_mode)}<br>"
         f"<strong>Generated:</strong> {escape(report.generated_at.isoformat())}</p>",
-        "<h2>Summary</h2><table>",
     ]
+
+    if report.ai_analysis is not None:
+        a = report.ai_analysis
+        parts.append("<h2>AI Analysis</h2>")
+        parts.append(
+            f"<p><strong>Overall verdict: {escape(a.overall_verdict.upper())}</strong> "
+            "<em>(a synthesis of the findings below, not an independent finding of "
+            "its own — see each finding's own severity/confidence for that)</em></p>"
+        )
+        # escape() here even though this is SENTINEL/LLM-generated text, not a
+        # direct target response: the prompt that produced it includes
+        # finding titles/evidence, which ARE target-controlled (see this
+        # file's module docstring) — defense in depth against a target
+        # crafting content specifically to influence model output.
+        parts.append(f"<p>{escape(a.executive_summary)}</p>")
+        if a.key_themes:
+            parts.append("<p><strong>Patterns across findings:</strong></p><ul>")
+            for theme in a.key_themes:
+                parts.append(f"<li>{escape(theme)}</li>")
+            parts.append("</ul>")
+        if a.prioritized_next_steps:
+            parts.append("<p><strong>Prioritized next steps:</strong></p><ol>")
+            for step in a.prioritized_next_steps:
+                parts.append(f"<li>{escape(step)}</li>")
+            parts.append("</ol>")
+
+    parts.append("<h2>Summary</h2><table>")
 
     for label in _DISPOSITION_ORDER:
         count = report.summary_by_disposition.get(label, 0)
@@ -66,6 +92,21 @@ def render(report: ReportData) -> str:
             f"<p><em>{len(report.excluded_false_positives)} finding(s) were excluded "
             f"as false positives after baseline verification — see appendix below.</em></p>"
         )
+
+    if report.scanner_coverage:
+        parts.append("<h2>Scanner Coverage</h2>")
+        parts.append(
+            "<p>Which of the registered scanners actually ran against this scan — a "
+            "scanner that ran and found nothing is otherwise indistinguishable from "
+            "one that never ran, if you only look at the findings above.</p><table>"
+        )
+        parts.append("<tr><th>Scanner</th><th>Status</th></tr>")
+        for row in sorted(report.scanner_coverage, key=lambda r: r.scanner_name):
+            parts.append(
+                f"<tr><td><code>{escape(row.scanner_name)}</code></td>"
+                f"<td>{escape(row.status.replace('_', ' '))}</td></tr>"
+            )
+        parts.append("</table>")
 
     grouped: dict[str, list[ReportFinding]] = {}
     for f in report.findings:

@@ -26,6 +26,8 @@ from app.storage.models import (
     Test,
     OOBCorrelation,
     OOBInteraction,
+    ScannerCoverage,
+    SubdomainCandidate,
 )
 
 
@@ -496,3 +498,117 @@ class OOBRepository:
             select(OOBCorrelation).where(OOBCorrelation.scan_id == scan_id)
         )
         return list(result.scalars().all())
+
+
+class ScannerCoverageRepository:
+    """See app/storage/models.py's ScannerCoverage docstring for why this is a
+    separate table/repository rather than a field on Scan."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def record_coverage(
+        self,
+        scan_id: str,
+        all_registered_names: set[str],
+        names_run: set[str],
+        names_skipped_mode: set[str],
+        names_errored: set[str],
+    ) -> None:
+        """Writes one row per registered scanner name, computing
+        "never_attempted" as whatever's left over after the other three sets.
+        Idempotent per call site (scan test runs this exactly once, at the
+        very end, after accumulating coverage across every host/endpoint/
+        parameter/form-level call for the whole scan) — this does not merge
+        with or delete any prior rows for the scan_id, so it should only ever
+        be called once per scan."""
+        never_attempted = all_registered_names - names_run - names_skipped_mode - names_errored
+        for name in all_registered_names:
+            if name in names_run:
+                status = "ran"
+            elif name in names_errored:
+                status = "errored"
+            elif name in names_skipped_mode:
+                status = "skipped_mode"
+            else:
+                status = "never_attempted"
+            self._session.add(
+                ScannerCoverage(scan_id=scan_id, scanner_name=name, status=status)
+            )
+        await self._session.flush()
+
+    async def list_for_scan(self, scan_id: str) -> list[ScannerCoverage]:
+        result = await self._session.execute(
+            select(ScannerCoverage)
+            .where(ScannerCoverage.scan_id == scan_id)
+            .order_by(ScannerCoverage.scanner_name)
+        )
+        return list(result.scalars().all())
+
+
+class SubdomainRepository:
+    """Persists subdomain candidates and the operator's review decision. Approving
+    a candidate records intent only — it never touches scope (see
+    app/discovery/subdomains.py)."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def upsert(
+        self,
+        target_id: str,
+        scan_id: str,
+        hostname: str,
+        sources: list[str],
+        resolved_ips: list[str],
+        in_scope: bool,
+    ) -> SubdomainCandidate:
+        result = await self._session.execute(
+            select(SubdomainCandidate).where(
+                SubdomainCandidate.target_id == target_id,
+                SubdomainCandidate.hostname == hostname,
+            )
+        )
+        record = result.scalar_one_or_none()
+        if record is None:
+            record = SubdomainCandidate(
+                target_id=target_id,
+                scan_id=scan_id,
+                hostname=hostname,
+                sources=sorted(set(sources)),
+                resolved_ips=list(resolved_ips),
+                in_scope=in_scope,
+            )
+            self._session.add(record)
+        else:
+            # Re-discovery refreshes facts but never resets the operator's decision.
+            record.sources = sorted(set(record.sources or []) | set(sources))
+            record.resolved_ips = list(resolved_ips)
+            record.in_scope = in_scope
+        await self._session.flush()
+        return record
+
+    async def list_for_target(self, target_id: str) -> list[SubdomainCandidate]:
+        result = await self._session.execute(
+            select(SubdomainCandidate)
+            .where(SubdomainCandidate.target_id == target_id)
+            .order_by(SubdomainCandidate.hostname)
+        )
+        return list(result.scalars().all())
+
+    async def set_status(self, target_id: str, hostname: str, status: str) -> bool:
+        if status not in {"candidate", "approved", "rejected"}:
+            raise ValueError(f"invalid status: {status!r}")
+        result = await self._session.execute(
+            select(SubdomainCandidate).where(
+                SubdomainCandidate.target_id == target_id,
+                SubdomainCandidate.hostname == hostname.lower(),
+            )
+        )
+        record = result.scalar_one_or_none()
+        if record is None:
+            return False
+        record.status = status
+        await self._session.flush()
+        return True
+

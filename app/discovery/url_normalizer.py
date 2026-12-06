@@ -44,3 +44,22 @@ def endpoint_key(url: str) -> tuple[str, str]:
     """Returns (hostname, path) — used for grouping normalized URLs under a Host."""
     parsed = urlparse(normalize(url))
     return parsed.hostname or "", parsed.path or "/"
+
+
+def host_key(url: str) -> str:
+    """Host identity used to key stored Host rows: lowercase hostname plus the port
+    when it is non-default (`localhost:8080`, `app.example.com`).
+
+    `httpx.URL(...).host` drops the port, so a target served on a non-standard port
+    was stored as a bare hostname and host-level scanners later probed the wrong
+    origin (port 80/443 instead of the real one). Scope matching is unaffected —
+    ScopeEngine compares `urlparse(url).hostname` only.
+    """
+    parsed = urlparse(url)
+    hostname = (parsed.hostname or "").lower()
+    if ":" in hostname:  # IPv6 literal
+        hostname = f"[{hostname}]"
+    port = parsed.port
+    if port is not None and _DEFAULT_PORTS.get(parsed.scheme.lower()) == port:
+        port = None
+    return hostname if port is None else f"{hostname}:{port}"

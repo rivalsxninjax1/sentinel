@@ -17,7 +17,7 @@ from app.core.http_client import SentinelHTTPClient
 from app.core.logging import get_logger
 from app.crawler.html_parser import extract
 from app.crawler.models import PageExtraction
-from app.discovery.url_normalizer import normalize
+from app.discovery.url_normalizer import normalize, host_key
 from app.intelligence.technology import TechnologyDetection, TechnologyFingerprinter
 from app.scope.engine import ScopeViolation
 
@@ -73,7 +73,7 @@ class Crawler:
 
             summary.visited_count += 1
 
-            hostname = httpx.URL(url).host
+            hostname = host_key(url)
             detections = self._fingerprinter.detect(response)
             if detections:
                 existing = summary.technologies_by_host.setdefault(hostname, [])

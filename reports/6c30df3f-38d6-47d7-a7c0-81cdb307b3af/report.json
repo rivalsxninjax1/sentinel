@@ -1,0 +1,1183 @@
+{
+  "scan_id": "6c30df3f-38d6-47d7-a7c0-81cdb307b3af",
+  "target_name": "quick-scan-biratkshitiz.edu.np",
+  "scan_mode": "active",
+  "generated_at": "2026-10-17T15:29:28.057769+00:00",
+  "findings": [
+    {
+      "id": "5efbd78f-1145-440d-a704-73711cb2dc13",
+      "title": "Missing security header: Content-Security-Policy",
+      "vulnerability_class": "security_headers",
+      "severity": "medium",
+      "confidence": "high",
+      "verification_status": "verified",
+      "disposition": "Likely",
+      "matched_endpoint": "https://biratkshitiz.edu.np/",
+      "description": "status=200",
+      "metadata": {
+        "header": "Content-Security-Policy",
+        "vulnerability_class": "security_headers",
+        "confidence": "high"
+      },
+      "evidence": [
+        "status=200"
+      ],
+      "created_at": "2026-10-17T15:29:19.935555",
+      "cwe_id": "CWE-693",
+      "cwe_name": "Protection Mechanism Failure",
+      "impact": "Missing security headers reduce defense-in-depth against clickjacking, MIME-sniffing, and content-injection attacks; impact depends on which header is missing and what else the application does to compensate.",
+      "remediation": "Set Content-Security-Policy, X-Frame-Options, X-Content-Type-Options, Strict-Transport-Security, and Referrer-Policy appropriately for the application; avoid disclosing server/framework versions in Server/X-Powered-By headers.",
+      "approximate_cvss": 5.4,
+      "correlation": null
+    },
+    {
+      "id": "e15603ae-07c2-4fda-bd74-4281a49c2757",
+      "title": "Missing security header: X-Frame-Options",
+      "vulnerability_class": "security_headers",
+      "severity": "low",
+      "confidence": "high",
+      "verification_status": "verified",
+      "disposition": "Likely",
+      "matched_endpoint": "https://biratkshitiz.edu.np/",
+      "description": "status=200",
+      "metadata": {
+        "header": "X-Frame-Options",
+        "vulnerability_class": "security_headers",
+        "confidence": "high"
+      },
+      "evidence": [
+        "status=200"
+      ],
+      "created_at": "2026-10-17T15:29:19.938739",
+      "cwe_id": "CWE-693",
+      "cwe_name": "Protection Mechanism Failure",
+      "impact": "Missing security headers reduce defense-in-depth against clickjacking, MIME-sniffing, and content-injection attacks; impact depends on which header is missing and what else the application does to compensate.",
+      "remediation": "Set Content-Security-Policy, X-Frame-Options, X-Content-Type-Options, Strict-Transport-Security, and Referrer-Policy appropriately for the application; avoid disclosing server/framework versions in Server/X-Powered-By headers.",
+      "approximate_cvss": 3.1,
+      "correlation": null
+    },
+    {
+      "id": "386f8118-e4d2-4790-b660-9d9921e1ef0e",
+      "title": "Missing security header: X-Content-Type-Options",
+      "vulnerability_class": "security_headers",
+      "severity": "low",
+      "confidence": "high",
+      "verification_status": "verified",
+      "disposition": "Likely",
+      "matched_endpoint": "https://biratkshitiz.edu.np/",
+      "description": "status=200",
+      "metadata": {
+        "header": "X-Content-Type-Options",
+        "vulnerability_class": "security_headers",
+        "confidence": "high"
+      },
+      "evidence": [
+        "status=200"
+      ],
+      "created_at": "2026-10-17T15:29:19.940990",
+      "cwe_id": "CWE-693",
+      "cwe_name": "Protection Mechanism Failure",
+      "impact": "Missing security headers reduce defense-in-depth against clickjacking, MIME-sniffing, and content-injection attacks; impact depends on which header is missing and what else the application does to compensate.",
+      "remediation": "Set Content-Security-Policy, X-Frame-Options, X-Content-Type-Options, Strict-Transport-Security, and Referrer-Policy appropriately for the application; avoid disclosing server/framework versions in Server/X-Powered-By headers.",
+      "approximate_cvss": 3.1,
+      "correlation": null
+    },
+    {
+      "id": "1dc0beda-b3f6-4e7b-a091-42a5de0c8713",
+      "title": "Missing security header: Strict-Transport-Security",
+      "vulnerability_class": "security_headers",
+      "severity": "medium",
+      "confidence": "high",
+      "verification_status": "verified",
+      "disposition": "Likely",
+      "matched_endpoint": "https://biratkshitiz.edu.np/",
+      "description": "status=200",
+      "metadata": {
+        "header": "Strict-Transport-Security",
+        "vulnerability_class": "security_headers",
+        "confidence": "high"
+      },
+      "evidence": [
+        "status=200"
+      ],
+      "created_at": "2026-10-17T15:29:19.942872",
+      "cwe_id": "CWE-693",
+      "cwe_name": "Protection Mechanism Failure",
+      "impact": "Missing security headers reduce defense-in-depth against clickjacking, MIME-sniffing, and content-injection attacks; impact depends on which header is missing and what else the application does to compensate.",
+      "remediation": "Set Content-Security-Policy, X-Frame-Options, X-Content-Type-Options, Strict-Transport-Security, and Referrer-Policy appropriately for the application; avoid disclosing server/framework versions in Server/X-Powered-By headers.",
+      "approximate_cvss": 5.4,
+      "correlation": null
+    },
+    {
+      "id": "7eaa7f37-783a-40a9-be7f-17fa08538440",
+      "title": "Missing security header: Referrer-Policy",
+      "vulnerability_class": "security_headers",
+      "severity": "info",
+      "confidence": "high",
+      "verification_status": "verified",
+      "disposition": "Likely",
+      "matched_endpoint": "https://biratkshitiz.edu.np/",
+      "description": "status=200",
+      "metadata": {
+        "header": "Referrer-Policy",
+        "vulnerability_class": "security_headers",
+        "confidence": "high"
+      },
+      "evidence": [
+        "status=200"
+      ],
+      "created_at": "2026-10-17T15:29:19.944772",
+      "cwe_id": "CWE-693",
+      "cwe_name": "Protection Mechanism Failure",
+      "impact": "Missing security headers reduce defense-in-depth against clickjacking, MIME-sniffing, and content-injection attacks; impact depends on which header is missing and what else the application does to compensate.",
+      "remediation": "Set Content-Security-Policy, X-Frame-Options, X-Content-Type-Options, Strict-Transport-Security, and Referrer-Policy appropriately for the application; avoid disclosing server/framework versions in Server/X-Powered-By headers.",
+      "approximate_cvss": null,
+      "correlation": null
+    },
+    {
+      "id": "cd7049dd-959e-4764-a944-633a45f79f28",
+      "title": "'server' header discloses: LiteSpeed",
+      "vulnerability_class": "security_headers",
+      "severity": "info",
+      "confidence": "high",
+      "verification_status": "verified",
+      "disposition": "Likely",
+      "matched_endpoint": "https://biratkshitiz.edu.np/",
+      "description": "server: LiteSpeed",
+      "metadata": {
+        "header": "server",
+        "vulnerability_class": "security_headers",
+        "confidence": "high"
+      },
+      "evidence": [
+        "server: LiteSpeed"
+      ],
+      "created_at": "2026-10-17T15:29:19.946324",
+      "cwe_id": "CWE-693",
+      "cwe_name": "Protection Mechanism Failure",
+      "impact": "Missing security headers reduce defense-in-depth against clickjacking, MIME-sniffing, and content-injection attacks; impact depends on which header is missing and what else the application does to compensate.",
+      "remediation": "Set Content-Security-Policy, X-Frame-Options, X-Content-Type-Options, Strict-Transport-Security, and Referrer-Policy appropriately for the application; avoid disclosing server/framework versions in Server/X-Powered-By headers.",
+      "approximate_cvss": null,
+      "correlation": null
+    },
+    {
+      "id": "d20d7e58-744c-4a65-89df-a0713cbbaab3",
+      "title": "Object-identifier-shaped parameter 'wpforms[id]' \u2014 IDOR/BOLA candidate (requires multi-identity testing, not yet automated)",
+      "vulnerability_class": "idor_bola",
+      "severity": "info",
+      "confidence": "info",
+      "verification_status": "needs_manual_review",
+      "disposition": "Requires Manual Verification",
+      "matched_endpoint": "https://biratkshitiz.edu.np/contact/",
+      "description": "parameter name 'wpforms[id]' matches object-identifier naming pattern",
+      "metadata": {
+        "parameter": "wpforms[id]",
+        "vulnerability_class": "idor_bola",
+        "confidence": "info",
+        "requires": "multi-identity AuthenticationContext testing (not yet built)"
+      },
+      "evidence": [
+        "parameter name 'wpforms[id]' matches object-identifier naming pattern"
+      ],
+      "created_at": "2026-10-17T15:29:19.952898",
+      "cwe_id": "CWE-639",
+      "cwe_name": "Authorization Bypass Through User-Controlled Key",
+      "impact": "Allows accessing or modifying another user's data by changing an object identifier, without any authorization check tying the object to the requesting identity.",
+      "remediation": "Enforce object-level authorization on every request: verify the authenticated identity actually owns/has rights to the specific object being accessed, not just that they're authenticated at all.",
+      "approximate_cvss": null,
+      "correlation": null
+    },
+    {
+      "id": "8b7663a8-c707-4d3e-8230-fcfda528bd6c",
+      "title": "Possible SSRF via parameter 'page_url' (internal/metadata response reflected)",
+      "vulnerability_class": "ssrf",
+      "severity": "high",
+      "confidence": "medium",
+      "verification_status": "verified",
+      "disposition": "Potential",
+      "matched_endpoint": "https://biratkshitiz.edu.np/contact/?page_url=http%3A%2F%2Fmetadata.google.internal%2FcomputeMetadata%2Fv1%2F",
+      "description": "matched signature: 'computeMetadata' for probe 'http://metadata.google.internal/computeMetadata/v1/'",
+      "metadata": {
+        "parameter": "page_url",
+        "vulnerability_class": "ssrf",
+        "confidence": "low",
+        "detection_method": "reflection",
+        "probe": "http://metadata.google.internal/computeMetadata/v1/",
+        "known_gap": "blind SSRF (no reflection) requires OOB \u2014 enable target.oob in config to catch this class too"
+      },
+      "evidence": [
+        "matched signature: 'computeMetadata' for probe 'http://metadata.google.internal/computeMetadata/v1/'"
+      ],
+      "created_at": "2026-10-17T15:29:19.954685",
+      "cwe_id": "CWE-918",
+      "cwe_name": "Server-Side Request Forgery (SSRF)",
+      "impact": "Can allow reaching internal-only services (cloud metadata endpoints, internal APIs, admin panels) that aren't otherwise network-reachable from outside.",
+      "remediation": "Validate and restrict outbound requests to an allow-list of expected destinations; block requests to link-local/internal address ranges by default.",
+      "approximate_cvss": 7.5,
+      "correlation": null
+    },
+    {
+      "id": "c00182d5-cc41-429e-8244-5b3febcfbabe",
+      "title": "Possible SSRF via parameter 'url_referer' (internal/metadata response reflected)",
+      "vulnerability_class": "ssrf",
+      "severity": "high",
+      "confidence": "medium",
+      "verification_status": "verified",
+      "disposition": "Potential",
+      "matched_endpoint": "https://biratkshitiz.edu.np/contact/?url_referer=http%3A%2F%2Fmetadata.google.internal%2FcomputeMetadata%2Fv1%2F",
+      "description": "matched signature: 'computeMetadata' for probe 'http://metadata.google.internal/computeMetadata/v1/'",
+      "metadata": {
+        "parameter": "url_referer",
+        "vulnerability_class": "ssrf",
+        "confidence": "low",
+        "detection_method": "reflection",
+        "probe": "http://metadata.google.internal/computeMetadata/v1/",
+        "known_gap": "blind SSRF (no reflection) requires OOB \u2014 enable target.oob in config to catch this class too"
+      },
+      "evidence": [
+        "matched signature: 'computeMetadata' for probe 'http://metadata.google.internal/computeMetadata/v1/'"
+      ],
+      "created_at": "2026-10-17T15:29:19.956327",
+      "cwe_id": "CWE-918",
+      "cwe_name": "Server-Side Request Forgery (SSRF)",
+      "impact": "Can allow reaching internal-only services (cloud metadata endpoints, internal APIs, admin panels) that aren't otherwise network-reachable from outside.",
+      "remediation": "Validate and restrict outbound requests to an allow-list of expected destinations; block requests to link-local/internal address ranges by default.",
+      "approximate_cvss": 7.5,
+      "correlation": null
+    },
+    {
+      "id": "25d420d0-c90f-45fe-a513-eec883816cf9",
+      "title": "Object-identifier-shaped parameter 'page_id' \u2014 IDOR/BOLA candidate (requires multi-identity testing, not yet automated)",
+      "vulnerability_class": "idor_bola",
+      "severity": "info",
+      "confidence": "info",
+      "verification_status": "needs_manual_review",
+      "disposition": "Requires Manual Verification",
+      "matched_endpoint": "https://biratkshitiz.edu.np/contact/",
+      "description": "parameter name 'page_id' matches object-identifier naming pattern",
+      "metadata": {
+        "parameter": "page_id",
+        "vulnerability_class": "idor_bola",
+        "confidence": "info",
+        "requires": "multi-identity AuthenticationContext testing (not yet built)"
+      },
+      "evidence": [
+        "parameter name 'page_id' matches object-identifier naming pattern"
+      ],
+      "created_at": "2026-10-17T15:29:19.957939",
+      "cwe_id": "CWE-639",
+      "cwe_name": "Authorization Bypass Through User-Controlled Key",
+      "impact": "Allows accessing or modifying another user's data by changing an object identifier, without any authorization check tying the object to the requesting identity.",
+      "remediation": "Enforce object-level authorization on every request: verify the authenticated identity actually owns/has rights to the specific object being accessed, not just that they're authenticated at all.",
+      "approximate_cvss": null,
+      "correlation": null
+    },
+    {
+      "id": "65d6e60f-874f-4d30-8e32-a655892a4fb4",
+      "title": "Object-identifier-shaped parameter 'wpforms[post_id]' \u2014 IDOR/BOLA candidate (requires multi-identity testing, not yet automated)",
+      "vulnerability_class": "idor_bola",
+      "severity": "info",
+      "confidence": "info",
+      "verification_status": "needs_manual_review",
+      "disposition": "Requires Manual Verification",
+      "matched_endpoint": "https://biratkshitiz.edu.np/contact/",
+      "description": "parameter name 'wpforms[post_id]' matches object-identifier naming pattern",
+      "metadata": {
+        "parameter": "wpforms[post_id]",
+        "vulnerability_class": "idor_bola",
+        "confidence": "info",
+        "requires": "multi-identity AuthenticationContext testing (not yet built)"
+      },
+      "evidence": [
+        "parameter name 'wpforms[post_id]' matches object-identifier naming pattern"
+      ],
+      "created_at": "2026-10-17T15:29:19.959562",
+      "cwe_id": "CWE-639",
+      "cwe_name": "Authorization Bypass Through User-Controlled Key",
+      "impact": "Allows accessing or modifying another user's data by changing an object identifier, without any authorization check tying the object to the requesting identity.",
+      "remediation": "Enforce object-level authorization on every request: verify the authenticated identity actually owns/has rights to the specific object being accessed, not just that they're authenticated at all.",
+      "approximate_cvss": null,
+      "correlation": null
+    },
+    {
+      "id": "1b1cf931-e1fe-4b20-a7bc-5a97c053b2b1",
+      "title": "POST form has no anti-CSRF token field",
+      "vulnerability_class": "csrf",
+      "severity": "medium",
+      "confidence": "low",
+      "verification_status": "needs_manual_review",
+      "disposition": "Requires Manual Verification",
+      "matched_endpoint": "https://biratkshitiz.edu.np/contact/",
+      "description": "form fields: ['wpforms[fields][1]', 'wpforms[fields][2]', 'wpforms[fields][4]', 'wpforms[fields][3]', 'wpforms[id]', 'page_title', 'page_url', 'url_referer', 'page_id', 'wpforms[post_id]']",
+      "metadata": {
+        "vulnerability_class": "csrf",
+        "confidence": "low",
+        "note": "absence of a token field name is suggestive, not proof (token could be delivered via header or double-submit cookie instead)"
+      },
+      "evidence": [
+        "form fields: ['wpforms[fields][1]', 'wpforms[fields][2]', 'wpforms[fields][4]', 'wpforms[fields][3]', 'wpforms[id]', 'page_title', 'page_url', 'url_referer', 'page_id', 'wpforms[post_id]']"
+      ],
+      "created_at": "2026-10-17T15:29:19.960331",
+      "cwe_id": "CWE-352",
+      "cwe_name": "Cross-Site Request Forgery (CSRF)",
+      "impact": "Allows tricking an authenticated victim's browser into submitting a state-changing request without their knowledge or consent.",
+      "remediation": "Use anti-CSRF tokens tied to the user's session for every state-changing form, and set cookies with SameSite=Lax or Strict.",
+      "approximate_cvss": 5.4,
+      "correlation": null
+    },
+    {
+      "id": "f8044c5b-7714-4834-8350-66813829ae66",
+      "title": "POST form has no anti-CSRF token field",
+      "vulnerability_class": "csrf",
+      "severity": "medium",
+      "confidence": "low",
+      "verification_status": "needs_manual_review",
+      "disposition": "Requires Manual Verification",
+      "matched_endpoint": "https://biratkshitiz.edu.np/registrationform/",
+      "description": "form fields: ['_wpcf7', '_wpcf7_version', '_wpcf7_locale', '_wpcf7_unit_tag', '_wpcf7_container_post', '_wpcf7_posted_data_hash', 'fullname', 'dob', 'fathername', 'mothername', 'permanent_address', 'temporary_address', 'phone', 'your-email', 'nationality', 'faculty', 'school']",
+      "metadata": {
+        "vulnerability_class": "csrf",
+        "confidence": "low",
+        "note": "absence of a token field name is suggestive, not proof (token could be delivered via header or double-submit cookie instead)"
+      },
+      "evidence": [
+        "form fields: ['_wpcf7', '_wpcf7_version', '_wpcf7_locale', '_wpcf7_unit_tag', '_wpcf7_container_post', '_wpcf7_posted_data_hash', 'fullname', 'dob', 'fathername', 'mothername', 'permanent_address', 'temporary_address', 'phone', 'your-email', 'nationality', 'faculty', 'school']"
+      ],
+      "created_at": "2026-10-17T15:29:19.976659",
+      "cwe_id": "CWE-352",
+      "cwe_name": "Cross-Site Request Forgery (CSRF)",
+      "impact": "Allows tricking an authenticated victim's browser into submitting a state-changing request without their knowledge or consent.",
+      "remediation": "Use anti-CSRF tokens tied to the user's session for every state-changing form, and set cookies with SameSite=Lax or Strict.",
+      "approximate_cvss": 5.4,
+      "correlation": null
+    }
+  ],
+  "excluded_false_positives": [
+    {
+      "id": "d2443127-5515-404f-9065-05df0b7545fb",
+      "title": "Possible SSTI via parameter 's' (expression evaluated, likely ERB/JSP scriptlet)",
+      "vulnerability_class": "ssti",
+      "severity": "high",
+      "confidence": "low",
+      "verification_status": "false_positive",
+      "disposition": "Potential",
+      "matched_endpoint": "https://biratkshitiz.edu.np/?s=%3C%25%3D+7%2A7+%25%3E",
+      "description": "payload '<%= 7*7 %>' evaluated to '49' in response",
+      "metadata": {
+        "parameter": "s",
+        "vulnerability_class": "ssti",
+        "confidence": "low",
+        "likely_engine_family": "ERB/JSP scriptlet"
+      },
+      "evidence": [
+        "payload '<%= 7*7 %>' evaluated to '49' in response"
+      ],
+      "created_at": "2026-10-17T15:29:19.947268",
+      "cwe_id": "CWE-1336",
+      "cwe_name": "Improper Neutralization of Special Elements Used in a Template Engine",
+      "impact": "Successful exploitation frequently leads to full remote code execution on the server, not just template evaluation.",
+      "remediation": "Never render user input as a template string; use the template engine's sandboxed/logic-less mode if user content must appear in output, or escape it as plain data instead.",
+      "approximate_cvss": 7.5,
+      "correlation": null
+    },
+    {
+      "id": "db4284a1-8a54-46aa-bbde-77d8b5fd4494",
+      "title": "Possible SSTI via parameter 'wpforms[fields][1]' (expression evaluated, likely Jinja2/Twig/Nunjucks)",
+      "vulnerability_class": "ssti",
+      "severity": "high",
+      "confidence": "low",
+      "verification_status": "false_positive",
+      "disposition": "Potential",
+      "matched_endpoint": "https://biratkshitiz.edu.np/contact/?wpforms%5Bfields%5D%5B1%5D=%7B%7B7%2A7%7D%7D",
+      "description": "payload '{{7*7}}' evaluated to '49' in response",
+      "metadata": {
+        "parameter": "wpforms[fields][1]",
+        "vulnerability_class": "ssti",
+        "confidence": "low",
+        "likely_engine_family": "Jinja2/Twig/Nunjucks"
+      },
+      "evidence": [
+        "payload '{{7*7}}' evaluated to '49' in response"
+      ],
+      "created_at": "2026-10-17T15:29:19.948191",
+      "cwe_id": "CWE-1336",
+      "cwe_name": "Improper Neutralization of Special Elements Used in a Template Engine",
+      "impact": "Successful exploitation frequently leads to full remote code execution on the server, not just template evaluation.",
+      "remediation": "Never render user input as a template string; use the template engine's sandboxed/logic-less mode if user content must appear in output, or escape it as plain data instead.",
+      "approximate_cvss": 7.5,
+      "correlation": null
+    },
+    {
+      "id": "6ce5278f-e099-4ee6-805b-b6981902dee7",
+      "title": "Possible SSTI via parameter 'wpforms[fields][2]' (expression evaluated, likely Jinja2/Twig/Nunjucks)",
+      "vulnerability_class": "ssti",
+      "severity": "high",
+      "confidence": "low",
+      "verification_status": "false_positive",
+      "disposition": "Potential",
+      "matched_endpoint": "https://biratkshitiz.edu.np/contact/?wpforms%5Bfields%5D%5B2%5D=%7B%7B7%2A7%7D%7D",
+      "description": "payload '{{7*7}}' evaluated to '49' in response",
+      "metadata": {
+        "parameter": "wpforms[fields][2]",
+        "vulnerability_class": "ssti",
+        "confidence": "low",
+        "likely_engine_family": "Jinja2/Twig/Nunjucks"
+      },
+      "evidence": [
+        "payload '{{7*7}}' evaluated to '49' in response"
+      ],
+      "created_at": "2026-10-17T15:29:19.949231",
+      "cwe_id": "CWE-1336",
+      "cwe_name": "Improper Neutralization of Special Elements Used in a Template Engine",
+      "impact": "Successful exploitation frequently leads to full remote code execution on the server, not just template evaluation.",
+      "remediation": "Never render user input as a template string; use the template engine's sandboxed/logic-less mode if user content must appear in output, or escape it as plain data instead.",
+      "approximate_cvss": 7.5,
+      "correlation": null
+    },
+    {
+      "id": "2c68601d-6554-4054-a238-191231280fdf",
+      "title": "Possible SSTI via parameter 'wpforms[fields][4]' (expression evaluated, likely Jinja2/Twig/Nunjucks)",
+      "vulnerability_class": "ssti",
+      "severity": "high",
+      "confidence": "low",
+      "verification_status": "false_positive",
+      "disposition": "Potential",
+      "matched_endpoint": "https://biratkshitiz.edu.np/contact/?wpforms%5Bfields%5D%5B4%5D=%7B%7B7%2A7%7D%7D",
+      "description": "payload '{{7*7}}' evaluated to '49' in response",
+      "metadata": {
+        "parameter": "wpforms[fields][4]",
+        "vulnerability_class": "ssti",
+        "confidence": "low",
+        "likely_engine_family": "Jinja2/Twig/Nunjucks"
+      },
+      "evidence": [
+        "payload '{{7*7}}' evaluated to '49' in response"
+      ],
+      "created_at": "2026-10-17T15:29:19.950208",
+      "cwe_id": "CWE-1336",
+      "cwe_name": "Improper Neutralization of Special Elements Used in a Template Engine",
+      "impact": "Successful exploitation frequently leads to full remote code execution on the server, not just template evaluation.",
+      "remediation": "Never render user input as a template string; use the template engine's sandboxed/logic-less mode if user content must appear in output, or escape it as plain data instead.",
+      "approximate_cvss": 7.5,
+      "correlation": null
+    },
+    {
+      "id": "9f1b14b7-f5b8-4204-9f28-aec3dff74740",
+      "title": "Possible SSTI via parameter 'wpforms[fields][3]' (expression evaluated, likely Jinja2/Twig/Nunjucks)",
+      "vulnerability_class": "ssti",
+      "severity": "high",
+      "confidence": "low",
+      "verification_status": "false_positive",
+      "disposition": "Potential",
+      "matched_endpoint": "https://biratkshitiz.edu.np/contact/?wpforms%5Bfields%5D%5B3%5D=%7B%7B7%2A7%7D%7D",
+      "description": "payload '{{7*7}}' evaluated to '49' in response",
+      "metadata": {
+        "parameter": "wpforms[fields][3]",
+        "vulnerability_class": "ssti",
+        "confidence": "low",
+        "likely_engine_family": "Jinja2/Twig/Nunjucks"
+      },
+      "evidence": [
+        "payload '{{7*7}}' evaluated to '49' in response"
+      ],
+      "created_at": "2026-10-17T15:29:19.951120",
+      "cwe_id": "CWE-1336",
+      "cwe_name": "Improper Neutralization of Special Elements Used in a Template Engine",
+      "impact": "Successful exploitation frequently leads to full remote code execution on the server, not just template evaluation.",
+      "remediation": "Never render user input as a template string; use the template engine's sandboxed/logic-less mode if user content must appear in output, or escape it as plain data instead.",
+      "approximate_cvss": 7.5,
+      "correlation": null
+    },
+    {
+      "id": "1c7eb7bb-a3af-483d-9069-abf99bcf3167",
+      "title": "Possible SSTI via parameter 'wpforms[id]' (expression evaluated, likely Jinja2/Twig/Nunjucks)",
+      "vulnerability_class": "ssti",
+      "severity": "high",
+      "confidence": "low",
+      "verification_status": "false_positive",
+      "disposition": "Potential",
+      "matched_endpoint": "https://biratkshitiz.edu.np/contact/?wpforms%5Bid%5D=%7B%7B7%2A7%7D%7D",
+      "description": "payload '{{7*7}}' evaluated to '49' in response",
+      "metadata": {
+        "parameter": "wpforms[id]",
+        "vulnerability_class": "ssti",
+        "confidence": "low",
+        "likely_engine_family": "Jinja2/Twig/Nunjucks"
+      },
+      "evidence": [
+        "payload '{{7*7}}' evaluated to '49' in response"
+      ],
+      "created_at": "2026-10-17T15:29:19.952005",
+      "cwe_id": "CWE-1336",
+      "cwe_name": "Improper Neutralization of Special Elements Used in a Template Engine",
+      "impact": "Successful exploitation frequently leads to full remote code execution on the server, not just template evaluation.",
+      "remediation": "Never render user input as a template string; use the template engine's sandboxed/logic-less mode if user content must appear in output, or escape it as plain data instead.",
+      "approximate_cvss": 7.5,
+      "correlation": null
+    },
+    {
+      "id": "24f9a33c-7e75-453c-a590-36ef4f6434ff",
+      "title": "Possible SSTI via parameter 'page_title' (expression evaluated, likely Jinja2/Twig/Nunjucks)",
+      "vulnerability_class": "ssti",
+      "severity": "high",
+      "confidence": "low",
+      "verification_status": "false_positive",
+      "disposition": "Potential",
+      "matched_endpoint": "https://biratkshitiz.edu.np/contact/?page_title=%7B%7B7%2A7%7D%7D",
+      "description": "payload '{{7*7}}' evaluated to '49' in response",
+      "metadata": {
+        "parameter": "page_title",
+        "vulnerability_class": "ssti",
+        "confidence": "low",
+        "likely_engine_family": "Jinja2/Twig/Nunjucks"
+      },
+      "evidence": [
+        "payload '{{7*7}}' evaluated to '49' in response"
+      ],
+      "created_at": "2026-10-17T15:29:19.953812",
+      "cwe_id": "CWE-1336",
+      "cwe_name": "Improper Neutralization of Special Elements Used in a Template Engine",
+      "impact": "Successful exploitation frequently leads to full remote code execution on the server, not just template evaluation.",
+      "remediation": "Never render user input as a template string; use the template engine's sandboxed/logic-less mode if user content must appear in output, or escape it as plain data instead.",
+      "approximate_cvss": 7.5,
+      "correlation": null
+    },
+    {
+      "id": "0ba10ace-227f-4714-ab5c-ad663d5ae54c",
+      "title": "Possible SSTI via parameter 'page_url' (expression evaluated, likely Jinja2/Twig/Nunjucks)",
+      "vulnerability_class": "ssti",
+      "severity": "high",
+      "confidence": "low",
+      "verification_status": "false_positive",
+      "disposition": "Potential",
+      "matched_endpoint": "https://biratkshitiz.edu.np/contact/?page_url=%7B%7B7%2A7%7D%7D",
+      "description": "payload '{{7*7}}' evaluated to '49' in response",
+      "metadata": {
+        "parameter": "page_url",
+        "vulnerability_class": "ssti",
+        "confidence": "low",
+        "likely_engine_family": "Jinja2/Twig/Nunjucks"
+      },
+      "evidence": [
+        "payload '{{7*7}}' evaluated to '49' in response"
+      ],
+      "created_at": "2026-10-17T15:29:19.955499",
+      "cwe_id": "CWE-1336",
+      "cwe_name": "Improper Neutralization of Special Elements Used in a Template Engine",
+      "impact": "Successful exploitation frequently leads to full remote code execution on the server, not just template evaluation.",
+      "remediation": "Never render user input as a template string; use the template engine's sandboxed/logic-less mode if user content must appear in output, or escape it as plain data instead.",
+      "approximate_cvss": 7.5,
+      "correlation": null
+    },
+    {
+      "id": "580d3706-a834-4694-af46-f31704e84ea2",
+      "title": "Possible SSTI via parameter 'url_referer' (expression evaluated, likely Jinja2/Twig/Nunjucks)",
+      "vulnerability_class": "ssti",
+      "severity": "high",
+      "confidence": "low",
+      "verification_status": "false_positive",
+      "disposition": "Potential",
+      "matched_endpoint": "https://biratkshitiz.edu.np/contact/?url_referer=%7B%7B7%2A7%7D%7D",
+      "description": "payload '{{7*7}}' evaluated to '49' in response",
+      "metadata": {
+        "parameter": "url_referer",
+        "vulnerability_class": "ssti",
+        "confidence": "low",
+        "likely_engine_family": "Jinja2/Twig/Nunjucks"
+      },
+      "evidence": [
+        "payload '{{7*7}}' evaluated to '49' in response"
+      ],
+      "created_at": "2026-10-17T15:29:19.957150",
+      "cwe_id": "CWE-1336",
+      "cwe_name": "Improper Neutralization of Special Elements Used in a Template Engine",
+      "impact": "Successful exploitation frequently leads to full remote code execution on the server, not just template evaluation.",
+      "remediation": "Never render user input as a template string; use the template engine's sandboxed/logic-less mode if user content must appear in output, or escape it as plain data instead.",
+      "approximate_cvss": 7.5,
+      "correlation": null
+    },
+    {
+      "id": "b87c0817-119b-48b8-be25-6916f9963120",
+      "title": "Possible SSTI via parameter 'wpforms[post_id]' (expression evaluated, likely Jinja2/Twig/Nunjucks)",
+      "vulnerability_class": "ssti",
+      "severity": "high",
+      "confidence": "low",
+      "verification_status": "false_positive",
+      "disposition": "Potential",
+      "matched_endpoint": "https://biratkshitiz.edu.np/contact/?wpforms%5Bpost_id%5D=%7B%7B7%2A7%7D%7D",
+      "description": "payload '{{7*7}}' evaluated to '49' in response",
+      "metadata": {
+        "parameter": "wpforms[post_id]",
+        "vulnerability_class": "ssti",
+        "confidence": "low",
+        "likely_engine_family": "Jinja2/Twig/Nunjucks"
+      },
+      "evidence": [
+        "payload '{{7*7}}' evaluated to '49' in response"
+      ],
+      "created_at": "2026-10-17T15:29:19.958767",
+      "cwe_id": "CWE-1336",
+      "cwe_name": "Improper Neutralization of Special Elements Used in a Template Engine",
+      "impact": "Successful exploitation frequently leads to full remote code execution on the server, not just template evaluation.",
+      "remediation": "Never render user input as a template string; use the template engine's sandboxed/logic-less mode if user content must appear in output, or escape it as plain data instead.",
+      "approximate_cvss": 7.5,
+      "correlation": null
+    },
+    {
+      "id": "22184884-babd-4feb-ab26-4b26099d21bd",
+      "title": "Possible SSTI via parameter '_wpcf7' (expression evaluated, likely Jinja2/Twig/Nunjucks)",
+      "vulnerability_class": "ssti",
+      "severity": "high",
+      "confidence": "low",
+      "verification_status": "false_positive",
+      "disposition": "Potential",
+      "matched_endpoint": "https://biratkshitiz.edu.np/registrationform/?_wpcf7=%7B%7B7%2A7%7D%7D",
+      "description": "payload '{{7*7}}' evaluated to '49' in response",
+      "metadata": {
+        "parameter": "_wpcf7",
+        "vulnerability_class": "ssti",
+        "confidence": "low",
+        "likely_engine_family": "Jinja2/Twig/Nunjucks"
+      },
+      "evidence": [
+        "payload '{{7*7}}' evaluated to '49' in response"
+      ],
+      "created_at": "2026-10-17T15:29:19.961130",
+      "cwe_id": "CWE-1336",
+      "cwe_name": "Improper Neutralization of Special Elements Used in a Template Engine",
+      "impact": "Successful exploitation frequently leads to full remote code execution on the server, not just template evaluation.",
+      "remediation": "Never render user input as a template string; use the template engine's sandboxed/logic-less mode if user content must appear in output, or escape it as plain data instead.",
+      "approximate_cvss": 7.5,
+      "correlation": null
+    },
+    {
+      "id": "e340b9b0-6e91-4366-8a5e-5548e6f2ffc5",
+      "title": "Possible SSTI via parameter '_wpcf7_version' (expression evaluated, likely Jinja2/Twig/Nunjucks)",
+      "vulnerability_class": "ssti",
+      "severity": "high",
+      "confidence": "low",
+      "verification_status": "false_positive",
+      "disposition": "Potential",
+      "matched_endpoint": "https://biratkshitiz.edu.np/registrationform/?_wpcf7_version=%7B%7B7%2A7%7D%7D",
+      "description": "payload '{{7*7}}' evaluated to '49' in response",
+      "metadata": {
+        "parameter": "_wpcf7_version",
+        "vulnerability_class": "ssti",
+        "confidence": "low",
+        "likely_engine_family": "Jinja2/Twig/Nunjucks"
+      },
+      "evidence": [
+        "payload '{{7*7}}' evaluated to '49' in response"
+      ],
+      "created_at": "2026-10-17T15:29:19.961968",
+      "cwe_id": "CWE-1336",
+      "cwe_name": "Improper Neutralization of Special Elements Used in a Template Engine",
+      "impact": "Successful exploitation frequently leads to full remote code execution on the server, not just template evaluation.",
+      "remediation": "Never render user input as a template string; use the template engine's sandboxed/logic-less mode if user content must appear in output, or escape it as plain data instead.",
+      "approximate_cvss": 7.5,
+      "correlation": null
+    },
+    {
+      "id": "9c97f5c5-d3ab-4bcd-87a9-9da0d5506077",
+      "title": "Possible SSTI via parameter '_wpcf7_locale' (expression evaluated, likely Jinja2/Twig/Nunjucks)",
+      "vulnerability_class": "ssti",
+      "severity": "high",
+      "confidence": "low",
+      "verification_status": "false_positive",
+      "disposition": "Potential",
+      "matched_endpoint": "https://biratkshitiz.edu.np/registrationform/?_wpcf7_locale=%7B%7B7%2A7%7D%7D",
+      "description": "payload '{{7*7}}' evaluated to '49' in response",
+      "metadata": {
+        "parameter": "_wpcf7_locale",
+        "vulnerability_class": "ssti",
+        "confidence": "low",
+        "likely_engine_family": "Jinja2/Twig/Nunjucks"
+      },
+      "evidence": [
+        "payload '{{7*7}}' evaluated to '49' in response"
+      ],
+      "created_at": "2026-10-17T15:29:19.962867",
+      "cwe_id": "CWE-1336",
+      "cwe_name": "Improper Neutralization of Special Elements Used in a Template Engine",
+      "impact": "Successful exploitation frequently leads to full remote code execution on the server, not just template evaluation.",
+      "remediation": "Never render user input as a template string; use the template engine's sandboxed/logic-less mode if user content must appear in output, or escape it as plain data instead.",
+      "approximate_cvss": 7.5,
+      "correlation": null
+    },
+    {
+      "id": "ef44f321-27f6-4e81-860a-cf7a7416b2a3",
+      "title": "Possible SSTI via parameter '_wpcf7_unit_tag' (expression evaluated, likely Jinja2/Twig/Nunjucks)",
+      "vulnerability_class": "ssti",
+      "severity": "high",
+      "confidence": "low",
+      "verification_status": "false_positive",
+      "disposition": "Potential",
+      "matched_endpoint": "https://biratkshitiz.edu.np/registrationform/?_wpcf7_unit_tag=%7B%7B7%2A7%7D%7D",
+      "description": "payload '{{7*7}}' evaluated to '49' in response",
+      "metadata": {
+        "parameter": "_wpcf7_unit_tag",
+        "vulnerability_class": "ssti",
+        "confidence": "low",
+        "likely_engine_family": "Jinja2/Twig/Nunjucks"
+      },
+      "evidence": [
+        "payload '{{7*7}}' evaluated to '49' in response"
+      ],
+      "created_at": "2026-10-17T15:29:19.963739",
+      "cwe_id": "CWE-1336",
+      "cwe_name": "Improper Neutralization of Special Elements Used in a Template Engine",
+      "impact": "Successful exploitation frequently leads to full remote code execution on the server, not just template evaluation.",
+      "remediation": "Never render user input as a template string; use the template engine's sandboxed/logic-less mode if user content must appear in output, or escape it as plain data instead.",
+      "approximate_cvss": 7.5,
+      "correlation": null
+    },
+    {
+      "id": "392b8c95-6296-4da2-aad8-7a413fa2c7d8",
+      "title": "Possible SSTI via parameter '_wpcf7_container_post' (expression evaluated, likely Jinja2/Twig/Nunjucks)",
+      "vulnerability_class": "ssti",
+      "severity": "high",
+      "confidence": "low",
+      "verification_status": "false_positive",
+      "disposition": "Potential",
+      "matched_endpoint": "https://biratkshitiz.edu.np/registrationform/?_wpcf7_container_post=%7B%7B7%2A7%7D%7D",
+      "description": "payload '{{7*7}}' evaluated to '49' in response",
+      "metadata": {
+        "parameter": "_wpcf7_container_post",
+        "vulnerability_class": "ssti",
+        "confidence": "low",
+        "likely_engine_family": "Jinja2/Twig/Nunjucks"
+      },
+      "evidence": [
+        "payload '{{7*7}}' evaluated to '49' in response"
+      ],
+      "created_at": "2026-10-17T15:29:19.964617",
+      "cwe_id": "CWE-1336",
+      "cwe_name": "Improper Neutralization of Special Elements Used in a Template Engine",
+      "impact": "Successful exploitation frequently leads to full remote code execution on the server, not just template evaluation.",
+      "remediation": "Never render user input as a template string; use the template engine's sandboxed/logic-less mode if user content must appear in output, or escape it as plain data instead.",
+      "approximate_cvss": 7.5,
+      "correlation": null
+    },
+    {
+      "id": "9019d439-a1fa-4c04-9cbf-a9abf1fda5c9",
+      "title": "Possible SSTI via parameter '_wpcf7_posted_data_hash' (expression evaluated, likely Jinja2/Twig/Nunjucks)",
+      "vulnerability_class": "ssti",
+      "severity": "high",
+      "confidence": "low",
+      "verification_status": "false_positive",
+      "disposition": "Potential",
+      "matched_endpoint": "https://biratkshitiz.edu.np/registrationform/?_wpcf7_posted_data_hash=%7B%7B7%2A7%7D%7D",
+      "description": "payload '{{7*7}}' evaluated to '49' in response",
+      "metadata": {
+        "parameter": "_wpcf7_posted_data_hash",
+        "vulnerability_class": "ssti",
+        "confidence": "low",
+        "likely_engine_family": "Jinja2/Twig/Nunjucks"
+      },
+      "evidence": [
+        "payload '{{7*7}}' evaluated to '49' in response"
+      ],
+      "created_at": "2026-10-17T15:29:19.965496",
+      "cwe_id": "CWE-1336",
+      "cwe_name": "Improper Neutralization of Special Elements Used in a Template Engine",
+      "impact": "Successful exploitation frequently leads to full remote code execution on the server, not just template evaluation.",
+      "remediation": "Never render user input as a template string; use the template engine's sandboxed/logic-less mode if user content must appear in output, or escape it as plain data instead.",
+      "approximate_cvss": 7.5,
+      "correlation": null
+    },
+    {
+      "id": "68f87cf9-7051-4458-980c-da4ac8c39ebb",
+      "title": "Possible SSTI via parameter 'fullname' (expression evaluated, likely Jinja2/Twig/Nunjucks)",
+      "vulnerability_class": "ssti",
+      "severity": "high",
+      "confidence": "low",
+      "verification_status": "false_positive",
+      "disposition": "Potential",
+      "matched_endpoint": "https://biratkshitiz.edu.np/registrationform/?fullname=%7B%7B7%2A7%7D%7D",
+      "description": "payload '{{7*7}}' evaluated to '49' in response",
+      "metadata": {
+        "parameter": "fullname",
+        "vulnerability_class": "ssti",
+        "confidence": "low",
+        "likely_engine_family": "Jinja2/Twig/Nunjucks"
+      },
+      "evidence": [
+        "payload '{{7*7}}' evaluated to '49' in response"
+      ],
+      "created_at": "2026-10-17T15:29:19.966363",
+      "cwe_id": "CWE-1336",
+      "cwe_name": "Improper Neutralization of Special Elements Used in a Template Engine",
+      "impact": "Successful exploitation frequently leads to full remote code execution on the server, not just template evaluation.",
+      "remediation": "Never render user input as a template string; use the template engine's sandboxed/logic-less mode if user content must appear in output, or escape it as plain data instead.",
+      "approximate_cvss": 7.5,
+      "correlation": null
+    },
+    {
+      "id": "8ca84b1e-e84b-4520-a4df-1918ab0f4e02",
+      "title": "Possible SSTI via parameter 'dob' (expression evaluated, likely Jinja2/Twig/Nunjucks)",
+      "vulnerability_class": "ssti",
+      "severity": "high",
+      "confidence": "low",
+      "verification_status": "false_positive",
+      "disposition": "Potential",
+      "matched_endpoint": "https://biratkshitiz.edu.np/registrationform/?dob=%7B%7B7%2A7%7D%7D",
+      "description": "payload '{{7*7}}' evaluated to '49' in response",
+      "metadata": {
+        "parameter": "dob",
+        "vulnerability_class": "ssti",
+        "confidence": "low",
+        "likely_engine_family": "Jinja2/Twig/Nunjucks"
+      },
+      "evidence": [
+        "payload '{{7*7}}' evaluated to '49' in response"
+      ],
+      "created_at": "2026-10-17T15:29:19.967200",
+      "cwe_id": "CWE-1336",
+      "cwe_name": "Improper Neutralization of Special Elements Used in a Template Engine",
+      "impact": "Successful exploitation frequently leads to full remote code execution on the server, not just template evaluation.",
+      "remediation": "Never render user input as a template string; use the template engine's sandboxed/logic-less mode if user content must appear in output, or escape it as plain data instead.",
+      "approximate_cvss": 7.5,
+      "correlation": null
+    },
+    {
+      "id": "e215d006-a41a-42a5-9e8f-da7b10e50b2b",
+      "title": "Possible SSTI via parameter 'fathername' (expression evaluated, likely Jinja2/Twig/Nunjucks)",
+      "vulnerability_class": "ssti",
+      "severity": "high",
+      "confidence": "low",
+      "verification_status": "false_positive",
+      "disposition": "Potential",
+      "matched_endpoint": "https://biratkshitiz.edu.np/registrationform/?fathername=%7B%7B7%2A7%7D%7D",
+      "description": "payload '{{7*7}}' evaluated to '49' in response",
+      "metadata": {
+        "parameter": "fathername",
+        "vulnerability_class": "ssti",
+        "confidence": "low",
+        "likely_engine_family": "Jinja2/Twig/Nunjucks"
+      },
+      "evidence": [
+        "payload '{{7*7}}' evaluated to '49' in response"
+      ],
+      "created_at": "2026-10-17T15:29:19.968060",
+      "cwe_id": "CWE-1336",
+      "cwe_name": "Improper Neutralization of Special Elements Used in a Template Engine",
+      "impact": "Successful exploitation frequently leads to full remote code execution on the server, not just template evaluation.",
+      "remediation": "Never render user input as a template string; use the template engine's sandboxed/logic-less mode if user content must appear in output, or escape it as plain data instead.",
+      "approximate_cvss": 7.5,
+      "correlation": null
+    },
+    {
+      "id": "ba7bfe46-481d-4122-aa54-5d0c88b43b32",
+      "title": "Possible SSTI via parameter 'mothername' (expression evaluated, likely Jinja2/Twig/Nunjucks)",
+      "vulnerability_class": "ssti",
+      "severity": "high",
+      "confidence": "low",
+      "verification_status": "false_positive",
+      "disposition": "Potential",
+      "matched_endpoint": "https://biratkshitiz.edu.np/registrationform/?mothername=%7B%7B7%2A7%7D%7D",
+      "description": "payload '{{7*7}}' evaluated to '49' in response",
+      "metadata": {
+        "parameter": "mothername",
+        "vulnerability_class": "ssti",
+        "confidence": "low",
+        "likely_engine_family": "Jinja2/Twig/Nunjucks"
+      },
+      "evidence": [
+        "payload '{{7*7}}' evaluated to '49' in response"
+      ],
+      "created_at": "2026-10-17T15:29:19.968937",
+      "cwe_id": "CWE-1336",
+      "cwe_name": "Improper Neutralization of Special Elements Used in a Template Engine",
+      "impact": "Successful exploitation frequently leads to full remote code execution on the server, not just template evaluation.",
+      "remediation": "Never render user input as a template string; use the template engine's sandboxed/logic-less mode if user content must appear in output, or escape it as plain data instead.",
+      "approximate_cvss": 7.5,
+      "correlation": null
+    },
+    {
+      "id": "013ffb3f-009b-47e3-bdf3-4aa470383254",
+      "title": "Possible SSTI via parameter 'permanent_address' (expression evaluated, likely Jinja2/Twig/Nunjucks)",
+      "vulnerability_class": "ssti",
+      "severity": "high",
+      "confidence": "low",
+      "verification_status": "false_positive",
+      "disposition": "Potential",
+      "matched_endpoint": "https://biratkshitiz.edu.np/registrationform/?permanent_address=%7B%7B7%2A7%7D%7D",
+      "description": "payload '{{7*7}}' evaluated to '49' in response",
+      "metadata": {
+        "parameter": "permanent_address",
+        "vulnerability_class": "ssti",
+        "confidence": "low",
+        "likely_engine_family": "Jinja2/Twig/Nunjucks"
+      },
+      "evidence": [
+        "payload '{{7*7}}' evaluated to '49' in response"
+      ],
+      "created_at": "2026-10-17T15:29:19.969797",
+      "cwe_id": "CWE-1336",
+      "cwe_name": "Improper Neutralization of Special Elements Used in a Template Engine",
+      "impact": "Successful exploitation frequently leads to full remote code execution on the server, not just template evaluation.",
+      "remediation": "Never render user input as a template string; use the template engine's sandboxed/logic-less mode if user content must appear in output, or escape it as plain data instead.",
+      "approximate_cvss": 7.5,
+      "correlation": null
+    },
+    {
+      "id": "6247a002-389c-4a70-898a-99a27515ca30",
+      "title": "Possible SSTI via parameter 'temporary_address' (expression evaluated, likely Jinja2/Twig/Nunjucks)",
+      "vulnerability_class": "ssti",
+      "severity": "high",
+      "confidence": "low",
+      "verification_status": "false_positive",
+      "disposition": "Potential",
+      "matched_endpoint": "https://biratkshitiz.edu.np/registrationform/?temporary_address=%7B%7B7%2A7%7D%7D",
+      "description": "payload '{{7*7}}' evaluated to '49' in response",
+      "metadata": {
+        "parameter": "temporary_address",
+        "vulnerability_class": "ssti",
+        "confidence": "low",
+        "likely_engine_family": "Jinja2/Twig/Nunjucks"
+      },
+      "evidence": [
+        "payload '{{7*7}}' evaluated to '49' in response"
+      ],
+      "created_at": "2026-10-17T15:29:19.970656",
+      "cwe_id": "CWE-1336",
+      "cwe_name": "Improper Neutralization of Special Elements Used in a Template Engine",
+      "impact": "Successful exploitation frequently leads to full remote code execution on the server, not just template evaluation.",
+      "remediation": "Never render user input as a template string; use the template engine's sandboxed/logic-less mode if user content must appear in output, or escape it as plain data instead.",
+      "approximate_cvss": 7.5,
+      "correlation": null
+    },
+    {
+      "id": "596cde1c-7665-4395-a295-18d4e476969f",
+      "title": "Possible SSTI via parameter 'phone' (expression evaluated, likely Jinja2/Twig/Nunjucks)",
+      "vulnerability_class": "ssti",
+      "severity": "high",
+      "confidence": "low",
+      "verification_status": "false_positive",
+      "disposition": "Potential",
+      "matched_endpoint": "https://biratkshitiz.edu.np/registrationform/?phone=%7B%7B7%2A7%7D%7D",
+      "description": "payload '{{7*7}}' evaluated to '49' in response",
+      "metadata": {
+        "parameter": "phone",
+        "vulnerability_class": "ssti",
+        "confidence": "low",
+        "likely_engine_family": "Jinja2/Twig/Nunjucks"
+      },
+      "evidence": [
+        "payload '{{7*7}}' evaluated to '49' in response"
+      ],
+      "created_at": "2026-10-17T15:29:19.971520",
+      "cwe_id": "CWE-1336",
+      "cwe_name": "Improper Neutralization of Special Elements Used in a Template Engine",
+      "impact": "Successful exploitation frequently leads to full remote code execution on the server, not just template evaluation.",
+      "remediation": "Never render user input as a template string; use the template engine's sandboxed/logic-less mode if user content must appear in output, or escape it as plain data instead.",
+      "approximate_cvss": 7.5,
+      "correlation": null
+    },
+    {
+      "id": "922ac0f9-cc33-42fb-9b3e-49da2df96944",
+      "title": "Possible SSTI via parameter 'your-email' (expression evaluated, likely Jinja2/Twig/Nunjucks)",
+      "vulnerability_class": "ssti",
+      "severity": "high",
+      "confidence": "low",
+      "verification_status": "false_positive",
+      "disposition": "Potential",
+      "matched_endpoint": "https://biratkshitiz.edu.np/registrationform/?your-email=%7B%7B7%2A7%7D%7D",
+      "description": "payload '{{7*7}}' evaluated to '49' in response",
+      "metadata": {
+        "parameter": "your-email",
+        "vulnerability_class": "ssti",
+        "confidence": "low",
+        "likely_engine_family": "Jinja2/Twig/Nunjucks"
+      },
+      "evidence": [
+        "payload '{{7*7}}' evaluated to '49' in response"
+      ],
+      "created_at": "2026-10-17T15:29:19.972398",
+      "cwe_id": "CWE-1336",
+      "cwe_name": "Improper Neutralization of Special Elements Used in a Template Engine",
+      "impact": "Successful exploitation frequently leads to full remote code execution on the server, not just template evaluation.",
+      "remediation": "Never render user input as a template string; use the template engine's sandboxed/logic-less mode if user content must appear in output, or escape it as plain data instead.",
+      "approximate_cvss": 7.5,
+      "correlation": null
+    },
+    {
+      "id": "10b22959-8493-403c-a47a-8e156723645c",
+      "title": "Possible SSTI via parameter 'nationality' (expression evaluated, likely Jinja2/Twig/Nunjucks)",
+      "vulnerability_class": "ssti",
+      "severity": "high",
+      "confidence": "low",
+      "verification_status": "false_positive",
+      "disposition": "Potential",
+      "matched_endpoint": "https://biratkshitiz.edu.np/registrationform/?nationality=%7B%7B7%2A7%7D%7D",
+      "description": "payload '{{7*7}}' evaluated to '49' in response",
+      "metadata": {
+        "parameter": "nationality",
+        "vulnerability_class": "ssti",
+        "confidence": "low",
+        "likely_engine_family": "Jinja2/Twig/Nunjucks"
+      },
+      "evidence": [
+        "payload '{{7*7}}' evaluated to '49' in response"
+      ],
+      "created_at": "2026-10-17T15:29:19.973265",
+      "cwe_id": "CWE-1336",
+      "cwe_name": "Improper Neutralization of Special Elements Used in a Template Engine",
+      "impact": "Successful exploitation frequently leads to full remote code execution on the server, not just template evaluation.",
+      "remediation": "Never render user input as a template string; use the template engine's sandboxed/logic-less mode if user content must appear in output, or escape it as plain data instead.",
+      "approximate_cvss": 7.5,
+      "correlation": null
+    },
+    {
+      "id": "65b53182-f999-4e0d-98a7-91bdf8e1ad2a",
+      "title": "Possible SSTI via parameter 'faculty' (expression evaluated, likely Jinja2/Twig/Nunjucks)",
+      "vulnerability_class": "ssti",
+      "severity": "high",
+      "confidence": "low",
+      "verification_status": "false_positive",
+      "disposition": "Potential",
+      "matched_endpoint": "https://biratkshitiz.edu.np/registrationform/?faculty=%7B%7B7%2A7%7D%7D",
+      "description": "payload '{{7*7}}' evaluated to '49' in response",
+      "metadata": {
+        "parameter": "faculty",
+        "vulnerability_class": "ssti",
+        "confidence": "low",
+        "likely_engine_family": "Jinja2/Twig/Nunjucks"
+      },
+      "evidence": [
+        "payload '{{7*7}}' evaluated to '49' in response"
+      ],
+      "created_at": "2026-10-17T15:29:19.974820",
+      "cwe_id": "CWE-1336",
+      "cwe_name": "Improper Neutralization of Special Elements Used in a Template Engine",
+      "impact": "Successful exploitation frequently leads to full remote code execution on the server, not just template evaluation.",
+      "remediation": "Never render user input as a template string; use the template engine's sandboxed/logic-less mode if user content must appear in output, or escape it as plain data instead.",
+      "approximate_cvss": 7.5,
+      "correlation": null
+    },
+    {
+      "id": "6e5f0f15-f734-493b-b028-74e7ed735d49",
+      "title": "Possible SSTI via parameter 'school' (expression evaluated, likely Jinja2/Twig/Nunjucks)",
+      "vulnerability_class": "ssti",
+      "severity": "high",
+      "confidence": "low",
+      "verification_status": "false_positive",
+      "disposition": "Potential",
+      "matched_endpoint": "https://biratkshitiz.edu.np/registrationform/?school=%7B%7B7%2A7%7D%7D",
+      "description": "payload '{{7*7}}' evaluated to '49' in response",
+      "metadata": {
+        "parameter": "school",
+        "vulnerability_class": "ssti",
+        "confidence": "low",
+        "likely_engine_family": "Jinja2/Twig/Nunjucks"
+      },
+      "evidence": [
+        "payload '{{7*7}}' evaluated to '49' in response"
+      ],
+      "created_at": "2026-10-17T15:29:19.975740",
+      "cwe_id": "CWE-1336",
+      "cwe_name": "Improper Neutralization of Special Elements Used in a Template Engine",
+      "impact": "Successful exploitation frequently leads to full remote code execution on the server, not just template evaluation.",
+      "remediation": "Never render user input as a template string; use the template engine's sandboxed/logic-less mode if user content must appear in output, or escape it as plain data instead.",
+      "approximate_cvss": 7.5,
+      "correlation": null
+    }
+  ],
+  "summary_by_disposition": {
+    "Likely": 6,
+    "Requires Manual Verification": 5,
+    "Potential": 2
+  },
+  "summary_by_severity": {
+    "medium": 4,
+    "low": 2,
+    "info": 5,
+    "high": 2
+  },
+  "scanner_coverage": [
+    {
+      "scanner_name": "cors",
+      "status": "ran"
+    },
+    {
+      "scanner_name": "csrf",
+      "status": "ran"
+    },
+    {
+      "scanner_name": "file_upload",
+      "status": "ran"
+    },
+    {
+      "scanner_name": "graphql_introspection",
+      "status": "ran"
+    },
+    {
+      "scanner_name": "http_method_enum",
+      "status": "ran"
+    },
+    {
+      "scanner_name": "identity_authorization",
+      "status": "ran"
+    },
+    {
+      "scanner_name": "idor_candidate",
+      "status": "ran"
+    },
+    {
+      "scanner_name": "information_exposure",
+      "status": "ran"
+    },
+    {
+      "scanner_name": "jwt_weakness",
+      "status": "ran"
+    },
+    {
+      "scanner_name": "mass_assignment_candidate",
+      "status": "ran"
+    },
+    {
+      "scanner_name": "open_redirect",
+      "status": "ran"
+    },
+    {
+      "scanner_name": "path_traversal",
+      "status": "ran"
+    },
+    {
+      "scanner_name": "race_condition",
+      "status": "ran"
+    },
+    {
+      "scanner_name": "reflected_xss",
+      "status": "ran"
+    },
+    {
+      "scanner_name": "role_swap_authorization",
+      "status": "ran"
+    },
+    {
+      "scanner_name": "security_headers",
+      "status": "ran"
+    },
+    {
+      "scanner_name": "sqli_error_based",
+      "status": "ran"
+    },
+    {
+      "scanner_name": "ssrf",
+      "status": "ran"
+    },
+    {
+      "scanner_name": "ssti",
+      "status": "ran"
+    },
+    {
+      "scanner_name": "websocket_auth",
+      "status": "ran"
+    },
+    {
+      "scanner_name": "xxe",
+      "status": "ran"
+    }
+  ]
+}

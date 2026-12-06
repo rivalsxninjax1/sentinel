@@ -33,3 +33,26 @@ def test_empty_path_becomes_root():
 
 def test_endpoint_key_returns_host_and_path():
     assert endpoint_key("https://App.Example.com/foo/?a=1") == ("app.example.com", "/foo")
+
+
+from app.discovery.url_normalizer import host_key
+
+
+def test_host_key_keeps_non_default_port():
+    assert host_key("http://localhost:8080/a/b") == "localhost:8080"
+    assert host_key("https://App.Example.com:8443/x") == "app.example.com:8443"
+
+
+def test_host_key_strips_default_ports_and_lowercases():
+    assert host_key("https://App.Example.com:443/") == "app.example.com"
+    assert host_key("http://example.com:80/") == "example.com"
+    assert host_key("https://example.com/") == "example.com"
+
+
+def test_host_key_non_default_port_for_wrong_scheme():
+    # 80 is only "default" for http — https://host:80 is a real non-default port.
+    assert host_key("https://example.com:80/") == "example.com:80"
+
+
+def test_host_key_ipv6_literal():
+    assert host_key("http://[::1]:3000/") == "[::1]:3000"
