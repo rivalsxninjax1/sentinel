@@ -1,0 +1,2678 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index c179e84..aabd787 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -24,5 +24,26 @@ jobs:
+       - name: Test
+         run: pytest -q
+ 
+-# NOTE: CI runs lint/type-check/unit tests only. It must never invoke live scans
+-# against network targets, per SENTINEL's non-negotiable scope rules.
++  benchmark:
++    # Scans ONLY the bundled intentionally-vulnerable fixture on 127.0.0.1 inside this
++    # runner — never an external host. Fails the build if detection regresses.
++    runs-on: ubuntu-latest
++    steps:
++      - uses: actions/checkout@v4
++      - uses: actions/setup-python@v5
++        with:
++          python-version: "3.11"
++      - name: Install
++        run: |
++          python -m pip install --upgrade pip
++          pip install -e ".[dashboard]"
++      - name: Fixture benchmark (localhost only)
++        run: MIN_RECALL=0.9 ./scripts/benchmark.sh fixture
++      - name: Upload benchmark results
++        uses: actions/upload-artifact@v4
++        with:
++          name: benchmark-fixture
++          path: benchmarks/results/
++
++# NOTE: CI never scans external targets, per SENTINEL's non-negotiable scope rules.
++# Unit tests use mocked transports; the benchmark job scans a localhost fixture only.
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 9f8e33f..3ba91fb 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -3,10 +3,55 @@
+ All notable changes to this project are documented here.
+ Format loosely follows Keep a Changelog; versions are pre-1.0 during phased development.
+ 
+-# Changelog
++## [0.21.0] - Benchmark harness, crawler fix, README rewrite
++### Added
++- `app/benchmark/` + `sentinel benchmark score` — scores a finished scan against a ground-truth
++  YAML: recall, precision, strict precision, per-class detection, misses with notes. CI gates:
++  `--min-recall`, `--max-false-positives`.
++- `benchmarks/fixtures/vulnapp.py` — stdlib-only intentionally vulnerable app (10 vulnerabilities,
++  6 correct `/safe/` twins); `benchmarks/truth/{fixture,juice-shop}.yaml`; `scripts/benchmark.sh`.
++- CI `benchmark` job (localhost fixture only, recall >= 0.9). `docs/benchmarks.md`.
++- README rewritten (it still said "Phase 0 — no scanning functionality exists yet").
+ 
+-All notable changes to this project are documented here.
+-Format loosely follows Keep a Changelog; versions are pre-1.0 during phased development.
++### Fixed
++- **Crawler dropped query parameters of non-HTML responses**, so endpoints like
++  `/download?file=x` (text/plain, JSON, binary) never reached parameter-level scanners.
++  Found by the fixture benchmark (path traversal was the single miss, 9/10 -> 10/10).
++- `findings_to_persist` type annotation in `scan test` matched its real 4-tuple shape.
++
++### Known
++- CI lint step was already failing on v0.19.0 (84 ruff, 31 mypy findings); not addressed here.
++- Juice Shop numbers must be produced on a machine with Docker.
++- DVWA needs authenticated crawling (not implemented).
++
++## [0.20.0] - Phase 9c: tech-version advisories + subdomain candidates; non-default port fix
++### Fixed
++- **Non-default ports were dropped from stored hosts.** `httpx.URL(...).host`
++  has no port, so a target on `localhost:8080` was stored as `localhost` and
++  host-level scanners (security headers, CORS, information exposure, JWT)
++  probed port 80/443 instead of the real origin. New
++  `app.discovery.url_normalizer.host_key()` keeps non-default ports; used by
++  `scan crawl`, `scan discover-js` and the crawler. Scope matching is
++  unchanged (hostname only).
++- `oob listen` help text no longer says "Phase 12".
++
++### Added
++- `app/intelligence/advisories.py` — offline, curated end-of-life /
++  unmaintained-version rules (PHP < 8.2, Apache < 2.4, nginx < 1.22, IIS < 10,
++  Drupal < 10) applied to already-fingerprinted technologies during
++  `scan test`. Findings use class `outdated_component` (CWE-1104), severity
++  capped at medium, confidence capped at medium, and say explicitly that a
++  banner is not proof (distro backports). No CVE lookups, no network.
++- `app/discovery/subdomains.py` + `scan subdomains` / `scan subdomains-review`:
++  passive certificate-transparency (crt.sh) and optional DNS wordlist
++  discovery, wildcard-DNS detection, new `subdomain_candidates` table.
++  Candidates are never scanned and never added to scope; approving one prints
++  the `target.scope.allow` line for the operator to add themselves.
++- Tests: 40 new (496 total).
++
++### Not done / limitations
++- Advisory table is small and hand-maintained; it is not a vulnerability
++  database. Subdomain commands are CLI-only (not in the dashboard).
+ 
+ ## [0.19.0] - Full feature testing from the dashboard — no CLI required
+ Direct operator request: "make all the changes in dashboard so I can test
+diff --git a/README.md b/README.md
+index 41dac79..4c3a45d 100644
+--- a/README.md
++++ b/README.md
+@@ -14,14 +14,63 @@ before it's reported. See `docs/architecture.md` for the full design.
+ > vulnerable labs / CTFs. It is not designed for, and must not be used for, scanning
+ > arbitrary internet targets without authorization.
+ 
+-## Status
++## What it does
+ 
+-Phase 0 — Architecture. No scanning functionality exists yet. See `CHANGELOG.md` and
+-`docs/architecture.md` §13 for the current phase and what's next.
++Paste a URL (CLI or dashboard) and SENTINEL runs a bounded, scope-enforced pipeline:
++**crawl → JavaScript analysis → test → verify → report**.
+ 
+-## Project layout
++- **21 deterministic scanners** — XSS, SQLi, SSTI, path traversal, open redirect, SSRF/XXE
++  (with out-of-band confirmation), CORS, CSRF, JWT, IDOR/role-swap authorization, race
++  conditions, GraphQL introspection, WebSocket auth, security headers, exposed files, and more.
++- **Scope enforced in the HTTP client itself.** Every request, from every scanner and tool
++  adapter, passes `ScopeEngine`; deny rules always win. An out-of-scope request cannot be sent.
++- **Verification before reporting.** Candidates are re-tested against a baseline;
++  false positives are excluded from reports. Confidence is capped at `high` — SENTINEL never
++  labels anything "confirmed" without a human.
++- **AI is advisory only.** A local Ollama model writes one post-scan verdict. It is never in
++  the execution path, and every feature works with it switched off.
++- **Honest coverage reporting.** Reports show which scanners ran, were skipped, or errored.
++- **Version advisories and subdomain candidates.** End-of-life software is flagged from
++  banners (no exploit suggestions); discovered subdomains are *candidates* that never enter
++  scope until the operator approves them.
++- **Reports** in JSON, Markdown and HTML (all target-controlled text escaped).
+ 
+-See `docs/architecture.md` §4 for the full repository structure and rationale.
++```bash
++pip install -e ".[dashboard]"
++sentinel scan quickstart https://your-authorized-target.example --mode safe
++sentinel dashboard            # http://127.0.0.1:8000 — paste a URL, watch progress
++```
++
++## Measured results
++
++Detection is scored against ground-truth files (`benchmarks/truth/`) written from knowledge of
++each target, never from SENTINEL's own output. See `docs/benchmarks.md` for definitions and
++limitations.
++
++| Target | Known vulns | Detected | Recall | False positives |
++| --- | --- | --- | --- | --- |
++| Bundled fixture (`benchmarks/fixtures/vulnapp.py`) | 10 | 10 | 100% | 0 |
++| OWASP Juice Shop (unauthenticated surface) | 7 | _run `scripts/benchmark.sh juice-shop`_ | — | — |
++
++The fixture is a regression suite I wrote, so 100% there means "nothing regressed", not "finds
++everything". Juice Shop is the harder test: several of its issues (DOM XSS, JSON-body SQLi) are
++outside what a non-JS-executing deterministic scanner can find, and they are deliberately
++kept in the denominator. DVWA is not yet benchmarked because SENTINEL cannot crawl
++authenticated sessions yet.
++
++```bash
++scripts/benchmark.sh fixture        # no Docker needed
++scripts/benchmark.sh juice-shop     # needs Docker
++```
++
++## Known limitations
++
++- No authenticated crawling (login-gated apps are only partly reachable).
++- Does not execute JavaScript by default (Playwright is an optional extra), so DOM-based
++  issues are out of scope.
++- Local small models (e.g. 8B) are too slow for per-endpoint AI classification; that feature is
++  off by default.
++- Version advisories come from a small hand-maintained table, not a CVE database.
+ 
+ ## Documentation
+ 
+@@ -35,6 +84,7 @@ See `docs/architecture.md` §4 for the full repository structure and rationale.
+ - `docs/reporting.md` — report pipeline, disposition mapping, CWE/CVSS approach, HTML escaping
+ - `docs/dashboard.md` — local web UI, routes, security posture, escaping discipline
+ - `docs/testing.md` — test strategy, lab-based regression testing
++- `docs/benchmarks.md` — benchmark method, ground truth, how to run, limitations
+ - `docs/lab.md` — local vulnerable lab setup
+ - `docs/github-workflow.md` — commit/branch/checkpoint conventions
+ 
+diff --git a/app/benchmark/__init__.py b/app/benchmark/__init__.py
+new file mode 100644
+index 0000000..e69de29
+diff --git a/app/benchmark/render.py b/app/benchmark/render.py
+new file mode 100644
+index 0000000..8cc498e
+--- /dev/null
++++ b/app/benchmark/render.py
+@@ -0,0 +1,48 @@
++"""Markdown rendering for BenchmarkResult — designed to paste straight into a README."""
++
++from __future__ import annotations
++
++from app.benchmark.scoring import BenchmarkResult
++
++
++def _pct(value: float | None) -> str:
++    return "n/a" if value is None else f"{value * 100:.0f}%"
++
++
++def render_markdown(result: BenchmarkResult) -> str:
++    lines = [
++        f"### Benchmark: {result.target}",
++        "",
++        result.description,
++        "",
++        "| Metric | Value |",
++        "| --- | --- |",
++        f"| Known vulnerabilities | {result.expected_total} |",
++        f"| Detected (true positives) | {len(result.true_positives)} |",
++        f"| **Recall** | **{_pct(result.recall)}** |",
++        f"| False positives (declared-clean spots flagged) | {len(result.false_positives)} |",
++        f"| **Precision** | **{_pct(result.precision)}** |",
++        f"| Unlisted findings (not in truth file) | {len(result.unlisted)} |",
++        f"| Strict precision (unlisted counted against) | {_pct(result.strict_precision)} |",
++        "",
++        "| Vulnerability class | Detected / Known |",
++        "| --- | --- |",
++    ]
++    for cls in sorted(result.by_class):
++        score = result.by_class[cls]
++        lines.append(f"| {cls} | {score.detected} / {score.expected} |")
++
++    if result.false_negatives:
++        lines += ["", "**Missed:**", ""]
++        for fn in result.false_negatives:
++            note = f" — {fn['note']}" if fn["note"] else ""
++            lines.append(f"- `{fn['id']}` ({fn['vulnerability_class']} at `{fn['path']}`){note}")
++    if result.false_positives:
++        lines += ["", "**False positives:**", ""]
++        for fp in result.false_positives:
++            lines.append(f"- {fp['vulnerability_class']} at `{fp['path']}` — {fp['title']}")
++    if result.unlisted:
++        lines += ["", "**Unlisted findings (review manually):**", ""]
++        for u in result.unlisted:
++            lines.append(f"- {u['vulnerability_class']} at `{u['path']}` ({u['severity']}) — {u['title']}")
++    return "\n".join(lines) + "\n"
+diff --git a/app/benchmark/scoring.py b/app/benchmark/scoring.py
+new file mode 100644
+index 0000000..afaa04f
+--- /dev/null
++++ b/app/benchmark/scoring.py
+@@ -0,0 +1,134 @@
++"""Score a finished scan against a GroundTruth.
++
++Definitions (kept deliberately strict and explicit — these numbers end up in a README):
++  * true positive  — an expected vulnerability matched by >=1 finding of the same
++                     class on the same path.
++  * false negative — an expected vulnerability no finding matched.
++  * false positive — a finding on a declared-clean place (`negatives`).
++  * unlisted       — a finding matching neither list. NOT counted as a false
++                     positive (the truth file can't enumerate every real issue on a
++                     big target) but reported, and `strict_precision` counts them
++                     against SENTINEL as the pessimistic bound.
++Findings the verification engine already marked `false_positive` are ignored, as in
++generated reports.
++"""
++
++from __future__ import annotations
++
++from dataclasses import asdict, dataclass, field
++from urllib.parse import urlparse
++
++from app.benchmark.truth import GroundTruth, TruthEntry
++
++
++@dataclass(frozen=True)
++class FindingView:
++    vulnerability_class: str
++    matched_endpoint: str
++    severity: str = "info"
++    title: str = ""
++    verification_status: str = "unverified"
++
++    @property
++    def path(self) -> str:
++        return urlparse(self.matched_endpoint).path or "/"
++
++
++@dataclass
++class ClassScore:
++    expected: int = 0
++    detected: int = 0
++
++
++@dataclass
++class BenchmarkResult:
++    target: str
++    description: str
++    expected_total: int
++    true_positives: list[str]
++    false_negatives: list[dict]
++    false_positives: list[dict]
++    unlisted: list[dict]
++    matched_findings: int
++    by_class: dict[str, ClassScore] = field(default_factory=dict)
++
++    @property
++    def recall(self) -> float:
++        return len(self.true_positives) / self.expected_total if self.expected_total else 0.0
++
++    @property
++    def precision(self) -> float | None:
++        denom = self.matched_findings + len(self.false_positives)
++        return self.matched_findings / denom if denom else None
++
++    @property
++    def strict_precision(self) -> float | None:
++        denom = self.matched_findings + len(self.false_positives) + len(self.unlisted)
++        return self.matched_findings / denom if denom else None
++
++    def to_dict(self) -> dict:
++        data = asdict(self)
++        data["recall"] = self.recall
++        data["precision"] = self.precision
++        data["strict_precision"] = self.strict_precision
++        return data
++
++
++def _finding_dict(f: FindingView) -> dict:
++    return {
++        "vulnerability_class": f.vulnerability_class,
++        "path": f.path,
++        "severity": f.severity,
++        "title": f.title,
++    }
++
++
++def score(truth: GroundTruth, findings: list[FindingView]) -> BenchmarkResult:
++    live = [f for f in findings if f.verification_status != "false_positive"]
++
++    by_class: dict[str, ClassScore] = {}
++    true_positives: list[str] = []
++    false_negatives: list[dict] = []
++    matched_ids: set[int] = set()
++
++    for entry in truth.expected:
++        cls = by_class.setdefault(entry.vulnerability_class, ClassScore())
++        cls.expected += 1
++        hits = [i for i, f in enumerate(live) if entry.matches(f.vulnerability_class, f.path)]
++        if hits:
++            cls.detected += 1
++            true_positives.append(entry.id)
++            matched_ids.update(hits)
++        else:
++            false_negatives.append(_entry_dict(entry))
++
++    false_positives: list[dict] = []
++    unlisted: list[dict] = []
++    for i, f in enumerate(live):
++        if i in matched_ids:
++            continue
++        if any(n.matches(f.vulnerability_class, f.path) for n in truth.negatives):
++            false_positives.append(_finding_dict(f))
++        else:
++            unlisted.append(_finding_dict(f))
++
++    return BenchmarkResult(
++        target=truth.target,
++        description=truth.description,
++        expected_total=len(truth.expected),
++        true_positives=true_positives,
++        false_negatives=false_negatives,
++        false_positives=false_positives,
++        unlisted=unlisted,
++        matched_findings=len(matched_ids),
++        by_class=by_class,
++    )
++
++
++def _entry_dict(e: TruthEntry) -> dict:
++    return {
++        "id": e.id,
++        "vulnerability_class": e.vulnerability_class,
++        "path": e.path,
++        "note": e.note,
++    }
+diff --git a/app/benchmark/truth.py b/app/benchmark/truth.py
+new file mode 100644
+index 0000000..3909aab
+--- /dev/null
++++ b/app/benchmark/truth.py
+@@ -0,0 +1,79 @@
++"""Ground-truth files for benchmark targets.
++
++A truth file lists, for one target, the vulnerabilities that are *known to exist*
++(`expected`) and the places that are *known to be clean* (`negatives`). It is written
++from knowledge of the target — never from SENTINEL's output, or the score would be
++circular.
++"""
++
++from __future__ import annotations
++
++from dataclasses import dataclass, field
++from pathlib import Path
++
++import yaml
++
++
++class TruthError(Exception):
++    pass
++
++
++@dataclass(frozen=True)
++class TruthEntry:
++    id: str
++    vulnerability_class: str
++    path: str  # exact URL path, or a prefix when it ends with "*"
++    parameter: str | None = None
++    note: str = ""
++
++    def matches(self, vulnerability_class: str, path: str) -> bool:
++        if vulnerability_class != self.vulnerability_class:
++            return False
++        if self.path.endswith("*"):
++            return path.startswith(self.path[:-1])
++        return path == self.path
++
++
++@dataclass(frozen=True)
++class GroundTruth:
++    target: str
++    description: str
++    expected: list[TruthEntry] = field(default_factory=list)
++    negatives: list[TruthEntry] = field(default_factory=list)
++
++
++def _entry(raw: object, kind: str) -> TruthEntry:
++    if not isinstance(raw, dict):
++        raise TruthError(f"each {kind} entry must be a mapping, got {type(raw).__name__}")
++    for key in ("id", "vulnerability_class", "path"):
++        if not raw.get(key):
++            raise TruthError(f"{kind} entry missing required key {key!r}: {raw}")
++    return TruthEntry(
++        id=str(raw["id"]),
++        vulnerability_class=str(raw["vulnerability_class"]),
++        path=str(raw["path"]),
++        parameter=raw.get("parameter"),
++        note=str(raw.get("note", "")),
++    )
++
++
++def load_truth(path: str | Path) -> GroundTruth:
++    try:
++        data = yaml.safe_load(Path(path).read_text())
++    except (OSError, yaml.YAMLError) as exc:
++        raise TruthError(f"cannot read truth file {path}: {exc}") from exc
++    if not isinstance(data, dict) or "target" not in data:
++        raise TruthError("truth file must be a mapping with a 'target' key")
++    expected = [_entry(e, "expected") for e in data.get("expected") or []]
++    negatives = [_entry(e, "negatives") for e in data.get("negatives") or []]
++    ids = [e.id for e in expected + negatives]
++    if len(ids) != len(set(ids)):
++        raise TruthError("duplicate ids in truth file")
++    if not expected:
++        raise TruthError("truth file has no expected entries")
++    return GroundTruth(
++        target=str(data["target"]),
++        description=str(data.get("description", "")),
++        expected=expected,
++        negatives=negatives,
++    )
+diff --git a/app/cli/main.py b/app/cli/main.py
+index 514f7ea..d69d29c 100644
+--- a/app/cli/main.py
++++ b/app/cli/main.py
+@@ -20,11 +20,15 @@ from __future__ import annotations
+ import asyncio
+ import sys
+ from pathlib import Path
++from typing import Annotated, Any
+ from urllib.parse import urljoin
+ 
+ import httpx
+ import typer
+ 
++from app.benchmark.render import render_markdown
++from app.benchmark.scoring import FindingView, score as score_benchmark
++from app.benchmark.truth import TruthError, load_truth
+ from app.config.settings import SentinelConfig
+ from app.core.auth_context import AuthContextConfig, build_contexts
+ from app.core.http_client import SentinelHTTPClient
+@@ -45,7 +49,15 @@ from app.oob.client import OOBClient
+ from app.oob.listener import OOBListener
+ from app.crawler.browser import BrowserDiscovery, BrowserEngine, BrowserUnavailable
+ from app.crawler.crawler import Crawler
++from app.discovery.subdomains import (
++    SubdomainError,
++    derive_roots,
++    enumerate_subdomains,
++    validate_domain,
++)
++from app.discovery.url_normalizer import host_key
+ from app.intelligence.javascript import JSExtractionResult, extract_from_js
++from app.intelligence.advisories import advisories_to_findings
+ from app.intelligence.secrets import SecretMatch, scan_js_for_secrets
+ from app.intelligence.reasoning import SecurityReasoningEngine
+ from app.llm.ollama_provider import OllamaProvider
+@@ -61,6 +73,7 @@ from app.storage.repository import (
+     IntelligenceRepository,
+     ScanRepository,
+     ScannerCoverageRepository,
++    SubdomainRepository,
+     TargetRepository,
+ )
+ from app.tools.models import NormalizedFinding
+@@ -75,6 +88,8 @@ app.add_typer(scan_app, name="scan")
+ app.add_typer(tools_app, name="tools")
+ oob_app = typer.Typer(help="Out-of-band callback listener commands.")
+ app.add_typer(oob_app, name="oob")
++benchmark_app = typer.Typer(help="Score scans against known-vulnerable targets.")
++app.add_typer(benchmark_app, name="benchmark")
+ 
+ logger = get_logger(__name__)
+ 
+@@ -230,7 +245,7 @@ def scan_crawl(
+             target = await targets.get(scan_record.target_id)
+ 
+             for page in summary.pages:
+-                hostname = httpx.URL(page.url).host
++                hostname = host_key(page.url)
+                 host = await attack_surface.get_or_create_host(target.id, hostname, scan_id)
+ 
+                 path = httpx.URL(page.url).path or "/"
+@@ -390,7 +405,7 @@ def scan_discover_js(
+             attack_surface = AttackSurfaceRepository(session)
+ 
+             for source_url, result in js_results:
+-                hostname = httpx.URL(source_url).host
++                hostname = host_key(source_url)
+                 host = await attack_surface.get_or_create_host(target_id, hostname, scan_id)
+ 
+                 for route in result.routes:
+@@ -413,7 +428,7 @@ def scan_discover_js(
+                 matching = next((r for u, r in js_results if u == script_url), None)
+                 if matching is None:
+                     continue  # not actually fetched (e.g. out of scope, or fetch failed)
+-                hostname = httpx.URL(script_url).host
++                hostname = host_key(script_url)
+                 host = await attack_surface.get_or_create_host(target_id, hostname, scan_id)
+                 has_map = bool(matching.source_map_url)
+                 map_url = urljoin(script_url, matching.source_map_url) if has_map else None
+@@ -422,7 +437,7 @@ def scan_discover_js(
+                 )
+ 
+             for seed_url, discovery in browser_discoveries:
+-                hostname = httpx.URL(seed_url).host
++                hostname = host_key(seed_url)
+                 host = await attack_surface.get_or_create_host(target_id, hostname, scan_id)
+                 for req_url in discovery.requests_in_scope:
+                     req_path = httpx.URL(req_url).path or "/"
+@@ -432,7 +447,7 @@ def scan_discover_js(
+ 
+             findings_repo = FindingsRepository(session)
+             for source_url, secret_matches in secret_results:
+-                hostname = httpx.URL(source_url).host
++                hostname = host_key(source_url)
+                 host = await attack_surface.get_or_create_host(target_id, hostname, scan_id)
+                 source_path = httpx.URL(source_url).path or "/"
+                 endpoint = await attack_surface.get_or_create_endpoint(
+@@ -745,7 +760,7 @@ def scan_test(
+             race_condition_allowlist=race_condition_allowlist,
+         )
+ 
+-        findings_to_persist: list[tuple[str, str | None, object]] = []  # (endpoint_id, parameter_id, NormalizedFinding)
++        findings_to_persist: list[tuple[str | None, str | None, NormalizedFinding, Any]] = []  # (endpoint_id, parameter_id, NormalizedFinding, host_for_root)
+         total_scanners_run = 0
+         total_scanners_skipped = 0
+         errors: list[str] = []
+@@ -765,6 +780,14 @@ def scan_test(
+ 
+                 for host in hosts:
+                     host_root = f"{default_scheme}://{host.hostname}/"
++                    # Phase 9c: version advisories from technologies the crawl
++                    # already fingerprinted — offline, no extra requests.
++                    stored_technologies = await attack_surface.list_technologies_for_host(host.id)
++                    for advisory_finding in advisories_to_findings(
++                        host_root,
++                        [(t.name, t.version, t.confidence, t.source) for t in stored_technologies],
++                    ):
++                        findings_to_persist.append((None, None, advisory_finding, host))
+                     host_result = await orchestrator.run_host_level(host_root, http_client)
+                     total_scanners_run += host_result.scanners_run
+                     total_scanners_skipped += host_result.scanners_skipped_mode
+@@ -1362,6 +1385,135 @@ def scan_quickstart(
+     asyncio.run(_run())
+ 
+ 
++@scan_app.command("subdomains")
++def scan_subdomains(
++    scan_id: str,
++    config: str = typer.Option(..., "--config", "-c"),
++    domain: str = typer.Option(
++        None,
++        "--domain",
++        help="Domain to enumerate. Must equal, contain, or sit under a host already in "
++        "target.scope.allow. Defaults to each in-scope host.",
++    ),
++    passive: bool = typer.Option(
++        True, "--passive/--no-passive",
++        help="Query certificate-transparency logs (crt.sh). Contacts crt.sh, never the target.",
++    ),
++    brute: bool = typer.Option(
++        False, "--brute/--no-brute",
++        help="Also resolve ~55 common labels via DNS. Sends DNS queries only, no HTTP.",
++    ),
++) -> None:
++    """Phase 9c — discover subdomain CANDIDATES and store them for review.
++
++    Nothing discovered here is added to scope or scanned. Review with
++    `scan subdomains-review`, then add approved hosts to target.scope.allow in your
++    config yourself — SENTINEL never edits scope on your behalf."""
++    cfg = _load_config(config)
++    configure_logging(cfg.log_level)
++    scope = ScopeEngine(allow=cfg.target.scope.allow, deny=cfg.target.scope.deny)
++
++    try:
++        roots = [validate_domain(domain, cfg.target.scope.allow)] if domain else derive_roots(
++            cfg.target.scope.allow
++        )
++    except SubdomainError as exc:
++        typer.echo(str(exc), err=True)
++        raise typer.Exit(code=1)
++    if not roots:
++        typer.echo("No enumerable domain in target.scope.allow; pass --domain.", err=True)
++        raise typer.Exit(code=1)
++    if not passive and not brute:
++        typer.echo("Nothing to do: enable --passive and/or --brute.", err=True)
++        raise typer.Exit(code=1)
++    if passive:
++        typer.echo("Note: passive mode sends the domain name to crt.sh (third party).")
++
++    async def _run() -> None:
++        engine = get_engine(cfg.storage_path)
++        await init_db(engine)
++        session_factory = make_session_factory(engine)
++
++        async with session_scope(session_factory) as session:
++            scan_record = await ScanRepository(session).get(scan_id)
++            if scan_record is None:
++                typer.echo(f"No such scan: {scan_id}", err=True)
++                raise typer.Exit(code=1)
++            target_id = scan_record.target_id
++
++        total = 0
++        for root in roots:
++            notes: list[str] = []
++            results = await enumerate_subdomains(root, passive=passive, brute=brute, notes=notes)
++            for note in notes:
++                typer.echo(f"  [!] {note}")
++            async with session_scope(session_factory) as session:
++                repo = SubdomainRepository(session)
++                for result in results:
++                    in_scope = scope.check(f"https://{result.hostname}/").allowed
++                    await repo.upsert(
++                        target_id, scan_id, result.hostname,
++                        sorted(result.sources), result.ips, in_scope,
++                    )
++            live = sum(1 for r in results if r.ips)
++            typer.echo(f"{root}: {len(results)} candidate(s), {live} resolving.")
++            total += len(results)
++
++        async with session_scope(session_factory) as session:
++            candidates = await SubdomainRepository(session).list_for_target(target_id)
++        typer.echo(f"\n{total} found this run; {len(candidates)} stored for this target:")
++        for c in candidates:
++            ips = ",".join(c.resolved_ips) if c.resolved_ips else "no DNS answer"
++            scope_flag = "in scope" if c.in_scope else "NOT in scope"
++            typer.echo(f"  {c.hostname:40s} {c.status:9s} {scope_flag:13s} {ips}  [{'+'.join(c.sources)}]")
++        typer.echo(
++            "\nNone of these are scanned. To review: scan subdomains-review "
++            f"{scan_id} HOST... --approve|--reject --config {config}"
++        )
++
++    asyncio.run(_run())
++
++
++@scan_app.command("subdomains-review")
++def scan_subdomains_review(
++    scan_id: str,
++    hosts: Annotated[list[str], typer.Argument(help="Candidate hostname(s) to mark.")],
++    config: str = typer.Option(..., "--config", "-c"),
++    approve: bool = typer.Option(True, "--approve/--reject"),
++) -> None:
++    """Record your decision on discovered subdomains.
++
++    Approving does NOT change scope. It prints the `target.scope.allow` lines to add
++    to your config; only after you add them will any scanner touch those hosts."""
++    cfg = _load_config(config)
++    configure_logging(cfg.log_level)
++    status = "approved" if approve else "rejected"
++
++    async def _run() -> None:
++        engine = get_engine(cfg.storage_path)
++        await init_db(engine)
++        session_factory = make_session_factory(engine)
++        changed: list[str] = []
++        async with session_scope(session_factory) as session:
++            scan_record = await ScanRepository(session).get(scan_id)
++            if scan_record is None:
++                typer.echo(f"No such scan: {scan_id}", err=True)
++                raise typer.Exit(code=1)
++            repo = SubdomainRepository(session)
++            for host in hosts:
++                if await repo.set_status(scan_record.target_id, host, status):
++                    changed.append(host.lower())
++                else:
++                    typer.echo(f"  [!] not a stored candidate: {host}", err=True)
++        typer.echo(f"Marked {len(changed)} host(s) {status}.")
++        if approve and changed:
++            typer.echo("\nTo make them scannable, add to target.scope.allow in your config:")
++            for host in changed:
++                typer.echo(f'    - "{host}"')
++
++    asyncio.run(_run())
++
++
+ @tools_app.command("list")
+ def tools_list() -> None:
+     """Phase 5 — Tool Orchestration: show every registered external tool adapter,
+@@ -1427,13 +1579,85 @@ def dashboard(
+     uvicorn.run(dashboard_app, host=host, port=port, log_level="warning")
+ 
+ 
++@benchmark_app.command("score")
++def benchmark_score(
++    scan_id: str,
++    truth: str = typer.Option(..., "--truth", help="Ground-truth YAML (see benchmarks/truth/)."),
++    storage_path: str = typer.Option("sentinel.db", "--storage-path", help="SQLite DB the scan used."),
++    json_out: str = typer.Option("", "--json", help="Also write the full result as JSON."),
++    markdown_out: str = typer.Option("", "--markdown", help="Also write the table as Markdown."),
++    min_recall: float = typer.Option(0.0, "--min-recall", help="Exit 1 if recall is below this (0-1). For CI."),
++    max_false_positives: int = typer.Option(-1, "--max-false-positives", help="Exit 1 if more FPs than this. -1 = no limit."),
++) -> None:
++    """Score a finished scan against a ground-truth file: recall, precision, per-class
++    detection, and exactly which known vulnerabilities were missed.
++
++    Run the scan first (e.g. `scan quickstart URL --mode active`), then pass its scan
++    ID here. Reads findings only; changes nothing."""
++    try:
++        ground_truth = load_truth(truth)
++    except TruthError as exc:
++        typer.echo(str(exc), err=True)
++        raise typer.Exit(code=2)
++
++    async def _load() -> list[FindingView] | None:
++        engine = get_engine(storage_path)
++        await init_db(engine)
++        factory = make_session_factory(engine)
++        try:
++            async with session_scope(factory) as session:
++                if await ScanRepository(session).get(scan_id) is None:
++                    return None
++                rows = await FindingsRepository(session).list_findings_for_scan(scan_id)
++                return [
++                    FindingView(
++                        vulnerability_class=r.vulnerability_class,
++                        matched_endpoint=r.matched_endpoint,
++                        severity=r.severity,
++                        title=r.title,
++                        verification_status=r.verification_status,
++                    )
++                    for r in rows
++                ]
++        finally:
++            await engine.dispose()
++
++    views = asyncio.run(_load())
++    if views is None:
++        typer.echo(f"No such scan in {storage_path}: {scan_id}", err=True)
++        raise typer.Exit(code=2)
++
++    result = score_benchmark(ground_truth, views)
++    markdown = render_markdown(result)
++    typer.echo(markdown)
++    if markdown_out:
++        Path(markdown_out).write_text(markdown)
++    if json_out:
++        import json as _json
++
++        Path(json_out).write_text(_json.dumps(result.to_dict(), indent=2))
++
++    failed = False
++    if result.recall < min_recall:
++        typer.echo(f"FAIL: recall {result.recall:.2f} < required {min_recall:.2f}", err=True)
++        failed = True
++    if max_false_positives >= 0 and len(result.false_positives) > max_false_positives:
++        typer.echo(
++            f"FAIL: {len(result.false_positives)} false positive(s) > allowed {max_false_positives}",
++            err=True,
++        )
++        failed = True
++    if failed:
++        raise typer.Exit(code=1)
++
++
+ @oob_app.command("listen")
+ def oob_listen(
+     host: str = typer.Option("0.0.0.0", help="Bind address. Must be reachable from the TARGET, not just SENTINEL."),
+     port: int = typer.Option(8888, help="Port to listen on."),
+     storage_path: str = typer.Option(..., "--storage-path", help="Same storage_path your scan's config uses."),
+ ) -> None:
+-    """Phase 12 — OOB callback system: runs a standalone listener that logs any
++    """OOB callback system: runs a standalone listener that logs any
+     inbound HTTP request whose path matches /oob/<correlation_id>. Run this in
+     its own terminal/session BEFORE starting a scan with target.oob.enabled set —
+     it must stay running for the duration of any OOB-confirmed check.
+diff --git a/app/crawler/crawler.py b/app/crawler/crawler.py
+index 072ab33..d94e0a9 100644
+--- a/app/crawler/crawler.py
++++ b/app/crawler/crawler.py
+@@ -15,9 +15,9 @@ import httpx
+ 
+ from app.core.http_client import SentinelHTTPClient
+ from app.core.logging import get_logger
+-from app.crawler.html_parser import extract
++from app.crawler.html_parser import extract, extract_query_parameters
+ from app.crawler.models import PageExtraction
+-from app.discovery.url_normalizer import normalize
++from app.discovery.url_normalizer import host_key, normalize
+ from app.intelligence.technology import TechnologyDetection, TechnologyFingerprinter
+ from app.scope.engine import ScopeViolation
+ 
+@@ -73,7 +73,7 @@ class Crawler:
+ 
+             summary.visited_count += 1
+ 
+-            hostname = httpx.URL(url).host
++            hostname = host_key(url)
+             detections = self._fingerprinter.detect(response)
+             if detections:
+                 existing = summary.technologies_by_host.setdefault(hostname, [])
+@@ -82,7 +82,14 @@ class Crawler:
+ 
+             content_type = response.headers.get("content-type", "")
+             if "html" not in content_type:
+-                page = PageExtraction(url=url, status_code=response.status_code)
++                # Non-HTML (download/plain-text/JSON endpoints): nothing to parse, but the
++                # URL's own query parameters are still attack surface. Previously these
++                # were dropped, so e.g. /download?file=... was never traversal-tested.
++                page = PageExtraction(
++                    url=url,
++                    status_code=response.status_code,
++                    query_parameters=extract_query_parameters(url),
++                )
+             else:
+                 page = extract(url, response.status_code, response.text)
+ 
+diff --git a/app/crawler/html_parser.py b/app/crawler/html_parser.py
+index 37bd05b..30e0164 100644
+--- a/app/crawler/html_parser.py
++++ b/app/crawler/html_parser.py
+@@ -20,7 +20,7 @@ def extract(base_url: str, status_code: int, html: str) -> PageExtraction:
+ 
+     links = _extract_links(base_url, soup)
+     forms = _extract_forms(base_url, soup)
+-    query_parameters = _extract_query_parameters(base_url)
++    query_parameters = extract_query_parameters(base_url)
+     script_urls, inline_scripts = _extract_scripts(base_url, soup)
+ 
+     return PageExtraction(
+@@ -64,7 +64,10 @@ def _extract_forms(base_url: str, soup: BeautifulSoup) -> list[DiscoveredForm]:
+     return forms
+ 
+ 
+-def _extract_query_parameters(url: str) -> list[DiscoveredParameter]:
++def extract_query_parameters(url: str) -> list[DiscoveredParameter]:
++    """Query-string parameters of `url`. Public because the crawler needs it for
++    non-HTML responses too (file downloads, JSON, plain text), where there is no
++    markup to parse but the parameters are still attack surface."""
+     query = urlparse(url).query
+     return [
+         DiscoveredParameter(name=name, location="query", observed_value=value)
+diff --git a/app/discovery/subdomains.py b/app/discovery/subdomains.py
+new file mode 100644
+index 0000000..a148641
+--- /dev/null
++++ b/app/discovery/subdomains.py
+@@ -0,0 +1,219 @@
++"""Subdomain discovery (Phase 9c).
++
++Produces *candidates* only. Nothing here widens scope: ScopeEngine is built from
++the operator's config file, and a discovered name is not testable until the
++operator adds it to `target.scope.allow` themselves (the CLI prints the snippet).
++
++Sources, both optional:
++  * passive — certificate-transparency names from crt.sh. Contacts crt.sh (a
++    third party), never the target. It does disclose the domain you are
++    researching to crt.sh, which is why the CLI announces it.
++  * dns wordlist — a small built-in list of common labels resolved via the
++    system resolver. Sends DNS queries about the target's names; sends no
++    traffic to target web servers. Wildcard DNS is detected and the brute-force
++    results discarded when every name resolves.
++
++Both network touch points are injectable (`client`, `resolver`) so the whole
++module is testable offline.
++"""
++
++from __future__ import annotations
++
++import asyncio
++import re
++import secrets
++import socket
++from collections.abc import Awaitable, Callable
++from dataclasses import dataclass, field
++from urllib.parse import urlparse
++
++import httpx
++
++Resolver = Callable[[str], Awaitable[list[str]]]
++
++MAX_PASSIVE_NAMES = 2000
++CRTSH_URL = "https://crt.sh/"
++
++COMMON_LABELS: tuple[str, ...] = (
++    "www", "mail", "webmail", "smtp", "imap", "pop", "ftp", "sftp", "ns1", "ns2",
++    "api", "app", "apps", "admin", "portal", "dashboard", "dev", "test", "staging",
++    "stage", "qa", "uat", "beta", "demo", "old", "new", "intranet", "vpn", "remote",
++    "cdn", "static", "assets", "media", "img", "blog", "shop", "store", "support",
++    "help", "docs", "git", "gitlab", "jenkins", "ci", "grafana", "monitor", "status",
++    "auth", "sso", "login", "accounts", "db", "backup", "files", "m", "mobile",
++)
++
++# Not a full public-suffix list — just enough to stop `--domain edu.np` style
++# mistakes that would turn recon into a sweep of unrelated organisations.
++_PUBLIC_SUFFIXES = frozenset(
++    {
++        "com", "org", "net", "edu", "gov", "io", "co", "np", "uk", "in", "us",
++        "edu.np", "com.np", "org.np", "gov.np", "net.np", "co.uk", "org.uk",
++        "ac.uk", "gov.uk", "com.au", "co.in", "co.jp", "com.br",
++    }
++)
++
++_LABEL = re.compile(r"^(?!-)[a-z0-9-]{1,63}(?<!-)$")
++
++
++class SubdomainError(Exception):
++    """Operator-facing problem (bad --domain, passive source failure)."""
++
++
++@dataclass
++class SubdomainResult:
++    hostname: str
++    sources: set[str] = field(default_factory=set)
++    ips: list[str] = field(default_factory=list)
++
++
++def _allow_hosts(allow_rules: list[str]) -> list[str]:
++    hosts: list[str] = []
++    for rule in allow_rules:
++        if rule.startswith(("http://", "https://")):
++            host = urlparse(rule).hostname or ""
++        else:
++            host = rule
++        host = host.lower().removeprefix("*.").strip()
++        if host and "*" not in host:
++            hosts.append(host)
++    return hosts
++
++
++def derive_roots(allow_rules: list[str]) -> list[str]:
++    """Default enumeration roots: exactly the hosts the operator put in scope."""
++    seen: list[str] = []
++    for host in _allow_hosts(allow_rules):
++        if host not in seen and _is_domain_name(host):
++            seen.append(host)
++    return seen
++
++
++def _is_domain_name(host: str) -> bool:
++    labels = host.split(".")
++    return len(labels) >= 2 and all(_LABEL.match(label) for label in labels) and not host[-1].isdigit()
++
++
++def validate_domain(domain: str, allow_rules: list[str]) -> str:
++    """Return the cleaned domain, or raise SubdomainError. A domain is acceptable
++    only if it equals, is a parent of, or is a child of an in-scope host, and is
++    not a bare public suffix."""
++    cleaned = domain.strip().lower().removeprefix("*.").rstrip(".")
++    if not _is_domain_name(cleaned):
++        raise SubdomainError(f"{domain!r} is not a valid domain name.")
++    if cleaned in _PUBLIC_SUFFIXES:
++        raise SubdomainError(f"{cleaned!r} is a public suffix, not an organisation's domain.")
++    for host in _allow_hosts(allow_rules):
++        if cleaned == host or cleaned.endswith("." + host) or host.endswith("." + cleaned):
++            return cleaned
++    raise SubdomainError(
++        f"{cleaned!r} is unrelated to every host in target.scope.allow; refusing to "
++        "enumerate a domain you haven't put in scope."
++    )
++
++
++def clean_candidate(name: str, root: str) -> str | None:
++    """Lowercase, strip wildcard prefix, validate, and require it to sit under root."""
++    host = name.strip().lower().removeprefix("*.").rstrip(".")
++    if not host or " " in host or not _is_domain_name(host):
++        return None
++    if host != root and not host.endswith("." + root):
++        return None
++    return host
++
++
++async def default_resolver(hostname: str) -> list[str]:
++    loop = asyncio.get_running_loop()
++    try:
++        infos = await loop.getaddrinfo(hostname, None, type=socket.SOCK_STREAM)
++    except (socket.gaierror, UnicodeError, OSError):
++        return []
++    return sorted({str(info[4][0]) for info in infos})
++
++
++async def collect_crtsh(
++    domain: str, client: httpx.AsyncClient, *, limit: int = MAX_PASSIVE_NAMES
++) -> set[str]:
++    try:
++        response = await client.get(CRTSH_URL, params={"q": f"%.{domain}", "output": "json"})
++        response.raise_for_status()
++        rows = response.json()
++    except (httpx.HTTPError, ValueError) as exc:
++        raise SubdomainError(f"crt.sh lookup failed: {exc}") from exc
++    if not isinstance(rows, list):
++        raise SubdomainError("crt.sh returned an unexpected response shape.")
++
++    names: set[str] = set()
++    for row in rows:
++        value = row.get("name_value", "") if isinstance(row, dict) else ""
++        for raw in str(value).splitlines():
++            candidate = clean_candidate(raw, domain)
++            if candidate:
++                names.add(candidate)
++            if len(names) >= limit:
++                return names
++    return names
++
++
++async def _resolve_all(
++    hosts: list[str], resolver: Resolver, concurrency: int
++) -> dict[str, list[str]]:
++    semaphore = asyncio.Semaphore(concurrency)
++
++    async def one(host: str) -> tuple[str, list[str]]:
++        async with semaphore:
++            return host, await resolver(host)
++
++    return dict(await asyncio.gather(*(one(h) for h in hosts)))
++
++
++async def enumerate_subdomains(
++    domain: str,
++    *,
++    passive: bool = True,
++    brute: bool = False,
++    client: httpx.AsyncClient | None = None,
++    resolver: Resolver = default_resolver,
++    concurrency: int = 10,
++    notes: list[str] | None = None,
++) -> list[SubdomainResult]:
++    """Enumerate candidates under `domain`. `notes` collects human-readable caveats
++    (wildcard DNS, passive failure) for the CLI to print."""
++    notes = notes if notes is not None else []
++    found: dict[str, SubdomainResult] = {}
++
++    def add(host: str, source: str) -> None:
++        found.setdefault(host, SubdomainResult(hostname=host)).sources.add(source)
++
++    if passive:
++        owns_client = client is None
++        http = client or httpx.AsyncClient(timeout=30.0)
++        try:
++            for name in await collect_crtsh(domain, http):
++                add(name, "crt.sh")
++        except SubdomainError as exc:
++            notes.append(str(exc))
++        finally:
++            if owns_client:
++                await http.aclose()
++
++    if brute:
++        probe = f"sentinel-{secrets.token_hex(6)}.{domain}"
++        wildcard = bool(await resolver(probe))
++        if wildcard:
++            notes.append(
++                f"{domain} answers DNS for random names (wildcard DNS) — "
++                "wordlist results discarded as meaningless."
++            )
++        else:
++            guesses = [f"{label}.{domain}" for label in COMMON_LABELS]
++            resolved = await _resolve_all(guesses, resolver, concurrency)
++            for host, ips in resolved.items():
++                if ips:
++                    add(host, "dns_wordlist")
++
++    # Resolve everything once so the operator can see which names are live.
++    ips_by_host = await _resolve_all(sorted(found), resolver, concurrency)
++    for host, result in found.items():
++        result.ips = ips_by_host.get(host, [])
++    return sorted(found.values(), key=lambda r: r.hostname)
+diff --git a/app/discovery/url_normalizer.py b/app/discovery/url_normalizer.py
+index 40b78f6..0300128 100644
+--- a/app/discovery/url_normalizer.py
++++ b/app/discovery/url_normalizer.py
+@@ -44,3 +44,22 @@ def endpoint_key(url: str) -> tuple[str, str]:
+     """Returns (hostname, path) — used for grouping normalized URLs under a Host."""
+     parsed = urlparse(normalize(url))
+     return parsed.hostname or "", parsed.path or "/"
++
++
++def host_key(url: str) -> str:
++    """Host identity used to key stored Host rows: lowercase hostname plus the port
++    when it is non-default (`localhost:8080`, `app.example.com`).
++
++    `httpx.URL(...).host` drops the port, so a target served on a non-standard port
++    was stored as a bare hostname and host-level scanners later probed the wrong
++    origin (port 80/443 instead of the real one). Scope matching is unaffected —
++    ScopeEngine compares `urlparse(url).hostname` only.
++    """
++    parsed = urlparse(url)
++    hostname = (parsed.hostname or "").lower()
++    if ":" in hostname:  # IPv6 literal
++        hostname = f"[{hostname}]"
++    port = parsed.port
++    if port is not None and _DEFAULT_PORTS.get(parsed.scheme.lower()) == port:
++        port = None
++    return hostname if port is None else f"{hostname}:{port}"
+diff --git a/app/intelligence/advisories.py b/app/intelligence/advisories.py
+new file mode 100644
+index 0000000..f271f03
+--- /dev/null
++++ b/app/intelligence/advisories.py
+@@ -0,0 +1,208 @@
++"""Technology-version advisories (Phase 9c).
++
++Given technologies SENTINEL already fingerprinted (name + version, from
++`app/intelligence/technology.py`), flag versions that are end-of-life or from a
++long-unmaintained branch.
++
++What this is NOT — stated plainly because it matters for how findings read:
++  * It is not a CVE database. There is no NVD/OSV lookup and no network access;
++    the rule table below is small, curated and offline.
++  * It never says a host is *vulnerable*, and it never suggests or runs an exploit.
++    "Unmaintained" means the vendor no longer publishes fixes, not that any
++    particular flaw is present or reachable.
++  * A version string is attacker-controllable and distro-patched builds (Debian,
++    RHEL, Ubuntu backport fixes without bumping the version) will be flagged
++    spuriously. Every advisory therefore carries `needs_manual_review`
++    semantics and a medium confidence at most.
++
++Add a rule by appending to `_RULES`; each rule is a pure predicate over a parsed
++version tuple, so rules are trivial to unit test.
++"""
++
++from __future__ import annotations
++
++import re
++from collections.abc import Callable
++from dataclasses import dataclass
++
++VersionTuple = tuple[int, ...]
++
++
++@dataclass(frozen=True)
++class TechAdvisory:
++    technology: str
++    version: str
++    severity: str  # "low" | "medium" — never higher: this is a hygiene signal
++    kind: str  # "end_of_life" | "unmaintained_branch"
++    title: str
++    detail: str
++    recommendation: str
++
++
++@dataclass(frozen=True)
++class _Rule:
++    technology: str  # matched case-insensitively against the detection name
++    applies: Callable[[VersionTuple], bool]
++    severity: str
++    kind: str
++    summary: str  # e.g. "PHP 8.1 and earlier are end-of-life"
++    recommendation: str
++
++
++def parse_version(raw: str | None) -> VersionTuple | None:
++    """'8.1.2' -> (8, 1, 2); '7.4.33-1+deb11u1' -> (7, 4, 33); junk -> None."""
++    if not raw:
++        return None
++    match = re.match(r"^\s*v?(\d+(?:\.\d+){0,3})", raw)
++    if not match:
++        return None
++    return tuple(int(p) for p in match.group(1).split("."))
++
++
++def _lt(*bound: int) -> Callable[[VersionTuple], bool]:
++    return lambda v: v < bound
++
++
++_RULES: list[_Rule] = [
++    _Rule(
++        "PHP",
++        _lt(8, 2),
++        "medium",
++        "end_of_life",
++        "PHP releases before 8.2 no longer receive security fixes upstream "
++        "(8.1 reached end of life on 2025-12-31)",
++        "Upgrade to a PHP branch that is still in upstream security support "
++        "(see https://www.php.net/supported-versions.php).",
++    ),
++    _Rule(
++        "Apache",
++        _lt(2, 4),
++        "medium",
++        "end_of_life",
++        "Apache httpd 2.2 and earlier are end-of-life (2.2 ended 2017-12-31)",
++        "Upgrade to a maintained Apache httpd 2.4.x release.",
++    ),
++    _Rule(
++        "Nginx",
++        _lt(1, 22),
++        "low",
++        "unmaintained_branch",
++        "This nginx release is several years old; nginx.org only patches "
++        "current branches",
++        "Upgrade to the current nginx stable or mainline release.",
++    ),
++    _Rule(
++        "Microsoft-IIS",
++        _lt(10, 0),
++        "medium",
++        "end_of_life",
++        "IIS before 10.0 ships with Windows Server releases that are out of "
++        "Microsoft support (IIS 8.5 / Server 2012 R2 ended 2023-10-10)",
++        "Move to a supported Windows Server release (IIS 10.0 or later).",
++    ),
++]
++
++# Drupal's generator meta tag carries the major version in the *name* ("Drupal 7
++# (https://www.drupal.org)"), not in a separate version field.
++_DRUPAL_NAME_VERSION = re.compile(r"^drupal\s+(\d+)", re.IGNORECASE)
++
++
++def _drupal_major(name: str, version: str | None) -> int | None:
++    parsed = parse_version(version)
++    if parsed:
++        return parsed[0]
++    match = _DRUPAL_NAME_VERSION.match(name.strip())
++    return int(match.group(1)) if match else None
++
++
++def evaluate_technology(name: str, version: str | None) -> list[TechAdvisory]:
++    """Return advisories for one detected technology. Empty list if the version is
++    unknown/unparseable (we never guess) or no rule applies."""
++    advisories: list[TechAdvisory] = []
++
++    if name.strip().lower().startswith("drupal"):
++        major = _drupal_major(name, version)
++        if major is not None and major < 10:
++            advisories.append(
++                TechAdvisory(
++                    technology="Drupal",
++                    version=str(major),
++                    severity="medium",
++                    kind="end_of_life",
++                    title=f"Drupal {major} is end-of-life",
++                    detail=(
++                        f"Drupal {major} no longer receives security releases "
++                        "(Drupal 7 ended 2025-01-05; 8 and 9 ended earlier)."
++                    ),
++                    recommendation="Migrate to a supported Drupal release.",
++                )
++            )
++        return advisories
++
++    parsed = parse_version(version)
++    if parsed is None:
++        return advisories
++
++    for rule in _RULES:
++        if rule.technology.lower() != name.strip().lower():
++            continue
++        if rule.applies(parsed):
++            version_text = ".".join(str(p) for p in parsed)
++            advisories.append(
++                TechAdvisory(
++                    technology=rule.technology,
++                    version=version_text,
++                    severity=rule.severity,
++                    kind=rule.kind,
++                    title=f"{rule.technology} {version_text} appears to be {_kind_phrase(rule.kind)}",
++                    detail=(
++                        f"{rule.summary}. Detected version string: {version_text}. "
++                        "This is based on a version banner only; distribution "
++                        "packages often backport fixes without changing it."
++                    ),
++                    recommendation=rule.recommendation,
++                )
++            )
++    return advisories
++
++
++def _kind_phrase(kind: str) -> str:
++    return "end-of-life" if kind == "end_of_life" else "an unmaintained release"
++
++
++def advisories_to_findings(host_url: str, detections: list[tuple[str, str | None, str, str]]):
++    """Turn detections (name, version, confidence, source) for one host into
++    NormalizedFindings. Confidence is capped at "medium": a banner is not proof.
++    Low-confidence detections (e.g. a guessed cookie signature) stay "low"."""
++    from app.tools.models import NormalizedFinding  # local: keep module import-light
++
++    findings = []
++    seen: set[tuple[str, str]] = set()
++    for name, version, detection_confidence, source in detections:
++        for adv in evaluate_technology(name, version):
++            key = (adv.technology, adv.version)
++            if key in seen:
++                continue
++            seen.add(key)
++            confidence = "medium" if detection_confidence == "high" else "low"
++            findings.append(
++                NormalizedFinding(
++                    tool_name="tech_advisory",
++                    tool_version=None,
++                    title=adv.title,
++                    severity=adv.severity,
++                    matched_endpoint=host_url,
++                    raw_output=(
++                        f"{adv.detail} Detection source: {source}. "
++                        f"Recommendation: {adv.recommendation}"
++                    ),
++                    metadata={
++                        "vulnerability_class": "outdated_component",
++                        "confidence": confidence,
++                        "advisory_kind": adv.kind,
++                        "technology": adv.technology,
++                        "detected_version": adv.version,
++                    },
++                )
++            )
++    return findings
+diff --git a/app/reporting/knowledge_base.py b/app/reporting/knowledge_base.py
+index 8523137..50ad442 100644
+--- a/app/reporting/knowledge_base.py
++++ b/app/reporting/knowledge_base.py
+@@ -205,6 +205,17 @@ _KNOWLEDGE_BASE: dict[str, KnowledgeBaseEntry] = {
+         "a signed token in the connection URL or an auth cookie) if the endpoint "
+         "isn't intentionally public.",
+     ),
++    "outdated_component": KnowledgeBaseEntry(
++        cwe_id="CWE-1104",
++        cwe_name="Use of Unmaintained Third Party Components",
++        impact="Software that no longer receives vendor security fixes accumulates "
++        "publicly known weaknesses over time. This finding is based on a version "
++        "banner only: it does not show that any specific flaw is present or "
++        "reachable, and patched distribution builds can report an old version.",
++        remediation="Confirm the real patch level (package changelog, vendor "
++        "advisory), then upgrade to a release that is still in upstream security "
++        "support and stop advertising exact versions in response headers.",
++    ),
+     "http_method_enumeration": KnowledgeBaseEntry(
+         cwe_id="CWE-650",
+         cwe_name="Trusting HTTP Permission Methods on the Server Side",
+diff --git a/app/storage/models.py b/app/storage/models.py
+index 301106d..993421a 100644
+--- a/app/storage/models.py
++++ b/app/storage/models.py
+@@ -12,7 +12,7 @@ from __future__ import annotations
+ import uuid
+ from datetime import UTC, datetime
+ 
+-from sqlalchemy import JSON, DateTime, ForeignKey, String
++from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, String
+ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+ 
+ 
+@@ -275,3 +275,27 @@ class ScannerCoverage(Base):
+     # statuses in scan test's CLI coverage summary and docs/scanners.md exactly.
+     status: Mapped[str] = mapped_column(String(32), nullable=False)
+     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
++
++
++class SubdomainCandidate(Base):
++    """A subdomain discovered by `scan subdomains` (Phase 9c).
++
++    A *candidate* is not in scope. Scope comes only from the operator's config;
++    `status` records the operator's review decision ("candidate" -> "approved" or
++    "rejected") so that a later scan/report can show what was found and what was
++    decided. Approving never edits scope. New table (not a column) for the same
++    no-migration-framework reason documented on ScannerCoverage.
++    """
++
++    __tablename__ = "subdomain_candidates"
++
++    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
++    target_id: Mapped[str] = mapped_column(ForeignKey("targets.id"), nullable=False)
++    scan_id: Mapped[str] = mapped_column(ForeignKey("scans.id"), nullable=False)
++    hostname: Mapped[str] = mapped_column(String(255), nullable=False)
++    sources: Mapped[list] = mapped_column(JSON, default=list)
++    resolved_ips: Mapped[list] = mapped_column(JSON, default=list)
++    in_scope: Mapped[bool] = mapped_column(Boolean, default=False)
++    status: Mapped[str] = mapped_column(String(16), default="candidate")
++    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
++
+diff --git a/app/storage/repository.py b/app/storage/repository.py
+index 34fc0e6..0aefdc2 100644
+--- a/app/storage/repository.py
++++ b/app/storage/repository.py
+@@ -27,6 +27,7 @@ from app.storage.models import (
+     OOBCorrelation,
+     OOBInteraction,
+     ScannerCoverage,
++    SubdomainCandidate,
+ )
+ 
+ 
+@@ -543,3 +544,71 @@ class ScannerCoverageRepository:
+             .order_by(ScannerCoverage.scanner_name)
+         )
+         return list(result.scalars().all())
++
++
++class SubdomainRepository:
++    """Persists subdomain candidates and the operator's review decision. Approving
++    a candidate records intent only — it never touches scope (see
++    app/discovery/subdomains.py)."""
++
++    def __init__(self, session: AsyncSession) -> None:
++        self._session = session
++
++    async def upsert(
++        self,
++        target_id: str,
++        scan_id: str,
++        hostname: str,
++        sources: list[str],
++        resolved_ips: list[str],
++        in_scope: bool,
++    ) -> SubdomainCandidate:
++        result = await self._session.execute(
++            select(SubdomainCandidate).where(
++                SubdomainCandidate.target_id == target_id,
++                SubdomainCandidate.hostname == hostname,
++            )
++        )
++        record = result.scalar_one_or_none()
++        if record is None:
++            record = SubdomainCandidate(
++                target_id=target_id,
++                scan_id=scan_id,
++                hostname=hostname,
++                sources=sorted(set(sources)),
++                resolved_ips=list(resolved_ips),
++                in_scope=in_scope,
++            )
++            self._session.add(record)
++        else:
++            # Re-discovery refreshes facts but never resets the operator's decision.
++            record.sources = sorted(set(record.sources or []) | set(sources))
++            record.resolved_ips = list(resolved_ips)
++            record.in_scope = in_scope
++        await self._session.flush()
++        return record
++
++    async def list_for_target(self, target_id: str) -> list[SubdomainCandidate]:
++        result = await self._session.execute(
++            select(SubdomainCandidate)
++            .where(SubdomainCandidate.target_id == target_id)
++            .order_by(SubdomainCandidate.hostname)
++        )
++        return list(result.scalars().all())
++
++    async def set_status(self, target_id: str, hostname: str, status: str) -> bool:
++        if status not in {"candidate", "approved", "rejected"}:
++            raise ValueError(f"invalid status: {status!r}")
++        result = await self._session.execute(
++            select(SubdomainCandidate).where(
++                SubdomainCandidate.target_id == target_id,
++                SubdomainCandidate.hostname == hostname.lower(),
++            )
++        )
++        record = result.scalar_one_or_none()
++        if record is None:
++            return False
++        record.status = status
++        await self._session.flush()
++        return True
++
+diff --git a/app/verification/engine.py b/app/verification/engine.py
+index 1d5bfbb..6b83c2b 100644
+--- a/app/verification/engine.py
++++ b/app/verification/engine.py
+@@ -69,6 +69,7 @@ _MANUAL_REVIEW_CLASSES = {
+     "websocket_authorization",
+     "graphql_introspection",
+     "csrf",
++    "outdated_component",
+ }
+ 
+ 
+diff --git a/benchmarks/fixtures/vulnapp.py b/benchmarks/fixtures/vulnapp.py
+new file mode 100644
+index 0000000..01d604b
+--- /dev/null
++++ b/benchmarks/fixtures/vulnapp.py
+@@ -0,0 +1,143 @@
++"""Intentionally vulnerable demo app — a benchmark fixture for SENTINEL.
++
++Standard library only, so the benchmark runs anywhere (including CI) without Docker.
++Every vulnerable route has a `/safe/...` twin that is written correctly; the twins are
++the declared-clean spots used to count false positives.
++
++NEVER expose this to a network you don't control. It is deliberately insecure.
++
++    python benchmarks/fixtures/vulnapp.py --port 8765
++"""
++
++from __future__ import annotations
++
++import argparse
++import html
++import re
++from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
++from urllib.parse import parse_qs, unquote, urlparse
++
++_SQL_ERROR = "You have an error in your SQL syntax; check the manual that corresponds to your MySQL server"
++_PASSWD = "root:x:0:0:root:/root:/bin/bash\ndaemon:x:1:1:daemon:/usr/sbin:/usr/sbin/nologin\n"
++
++_INDEX = """<!doctype html><html><head><title>Vulnerable demo</title></head><body>
++<h1>Demo shop</h1><ul>
++<li><a href="/search?q=test">search</a> | <a href="/safe/search?q=test">safe search</a></li>
++<li><a href="/item?id=1">item</a> | <a href="/safe/item?id=1">safe item</a></li>
++<li><a href="/file?name=readme.txt">file</a> | <a href="/safe/file?name=readme.txt">safe file</a></li>
++<li><a href="/redirect?url=/home">redirect</a> | <a href="/safe/redirect?url=/home">safe redirect</a></li>
++<li><a href="/greet?name=guest">greet</a> | <a href="/safe/greet?name=guest">safe greet</a></li>
++<li><a href="/account">account</a> | <a href="/safe/account">safe account</a></li>
++</ul></body></html>"""
++
++_ACCOUNT = """<!doctype html><html><body><form method="post" action="{action}">
++<input type="text" name="email">{token}<input type="submit" value="Save"></form></body></html>"""
++
++
++def _page(body: str) -> bytes:
++    return f"<!doctype html><html><body>{body}</body></html>".encode()
++
++
++class Handler(BaseHTTPRequestHandler):
++    # Old banners on purpose: lets the tech-advisory feature be benchmarked too.
++    server_version = "Apache/2.2.34"
++    sys_version = ""
++
++    def log_message(self, *args) -> None:  # keep test/CI output quiet
++        pass
++
++    def _send(self, status: int, body: bytes, content_type: str = "text/html", extra=None) -> None:
++        self.send_response(status)
++        self.send_header("Content-Type", content_type)
++        self.send_header("X-Powered-By", "PHP/7.4.33")
++        # Reflects any Origin with credentials: a real CORS misconfiguration.
++        origin = self.headers.get("Origin")
++        if origin:
++            self.send_header("Access-Control-Allow-Origin", origin)
++            self.send_header("Access-Control-Allow-Credentials", "true")
++        for key, value in (extra or {}).items():
++            self.send_header(key, value)
++        self.send_header("Content-Length", str(len(body)))
++        self.end_headers()
++        self.wfile.write(body)
++
++    def _param(self, query: dict, name: str, default: str = "") -> str:
++        return query.get(name, [default])[0]
++
++    def do_GET(self) -> None:
++        parsed = urlparse(self.path)
++        path, query = parsed.path, parse_qs(parsed.query, keep_blank_values=True)
++
++        if path == "/":
++            return self._send(200, _INDEX.encode())
++
++        # --- reflected XSS -------------------------------------------------
++        if path == "/search":
++            return self._send(200, _page(f"Results for {self._param(query, 'q')}"))
++        if path == "/safe/search":
++            return self._send(200, _page(f"Results for {html.escape(self._param(query, 'q'))}"))
++
++        # --- error-based SQL injection ----------------------------------------
++        if path == "/item":
++            item = self._param(query, "id")
++            if "'" in item:
++                return self._send(500, _page(_SQL_ERROR))
++            return self._send(200, _page(f"Item {html.escape(item)}"))
++        if path == "/safe/item":
++            return self._send(200, _page(f"Item {html.escape(self._param(query, 'id'))}"))
++
++        # --- path traversal ---------------------------------------------------
++        if path == "/file":
++            name = unquote(self._param(query, "name"))
++            if ".." in name:
++                return self._send(200, _PASSWD.encode(), "text/plain")
++            return self._send(200, b"Welcome to the readme.", "text/plain")
++        if path == "/safe/file":
++            return self._send(200, b"Welcome to the readme.", "text/plain")
++
++        # --- open redirect ----------------------------------------------------
++        if path == "/redirect":
++            return self._send(302, b"", extra={"Location": self._param(query, "url", "/")})
++        if path == "/safe/redirect":
++            target = self._param(query, "url", "/")
++            safe = target if target.startswith("/") and not target.startswith("//") else "/"
++            return self._send(302, b"", extra={"Location": safe})
++
++        # --- server-side template injection -----------------------------------
++        if path == "/greet":
++            name = self._param(query, "name")
++            name = re.sub(r"\{\{\s*7\*7\s*\}\}|\$\{7\*7\}|<%=\s*7\*7\s*%>|#\{7\*7\}|\*\{7\*7\}", "49", name)
++            return self._send(200, _page(f"Hello {html.escape(name)}"))
++        if path == "/safe/greet":
++            return self._send(200, _page(f"Hello {html.escape(self._param(query, 'name'))}"))
++
++        # --- CSRF (state-changing form without a token) -----------------------
++        if path == "/account":
++            return self._send(200, _ACCOUNT.format(action="/account", token="").encode())
++        if path == "/safe/account":
++            token = '<input type="hidden" name="csrf_token" value="a1b2c3d4e5f6a7b8c9d0e1f2">'
++            return self._send(200, _ACCOUNT.format(action="/safe/account", token=token).encode())
++
++        # --- information exposure ---------------------------------------------
++        if path == "/.env":
++            return self._send(200, b"DB_PASSWORD=hunter2\nSECRET_KEY=not-a-real-secret\n", "text/plain")
++
++        return self._send(404, _page("Not found"))
++
++    def do_POST(self) -> None:
++        length = int(self.headers.get("Content-Length") or 0)
++        self.rfile.read(length)
++        self._send(200, _page("Saved"))
++
++
++def make_server(port: int, host: str = "127.0.0.1") -> ThreadingHTTPServer:
++    return ThreadingHTTPServer((host, port), Handler)
++
++
++if __name__ == "__main__":
++    parser = argparse.ArgumentParser()
++    parser.add_argument("--port", type=int, default=8765)
++    parser.add_argument("--host", default="127.0.0.1")
++    args = parser.parse_args()
++    print(f"vulnapp listening on http://{args.host}:{args.port}  (deliberately insecure)")
++    make_server(args.port, args.host).serve_forever()
+diff --git a/benchmarks/results/fixture.json b/benchmarks/results/fixture.json
+new file mode 100644
+index 0000000..f130673
+--- /dev/null
++++ b/benchmarks/results/fixture.json
+@@ -0,0 +1,79 @@
++{
++  "target": "fixture (benchmarks/fixtures/vulnapp.py)",
++  "description": "Self-contained intentionally vulnerable app. Ground truth is the set of vulnerabilities deliberately written into it; every vulnerable route has a correctly-written /safe/ twin used to count false positives.\n",
++  "expected_total": 10,
++  "true_positives": [
++    "xss-search",
++    "sqli-item",
++    "traversal-file",
++    "redirect",
++    "ssti-greet",
++    "csrf-account",
++    "env-exposed",
++    "cors-reflection",
++    "missing-headers",
++    "old-apache"
++  ],
++  "false_negatives": [],
++  "false_positives": [],
++  "unlisted": [
++    {
++      "vulnerability_class": "idor_bola",
++      "path": "/item",
++      "severity": "info",
++      "title": "Object-identifier-shaped parameter 'id' \u2014 IDOR/BOLA candidate (requires multi-identity testing, not yet automated)"
++    },
++    {
++      "vulnerability_class": "idor_bola",
++      "path": "/safe/item",
++      "severity": "info",
++      "title": "Object-identifier-shaped parameter 'id' \u2014 IDOR/BOLA candidate (requires multi-identity testing, not yet automated)"
++    }
++  ],
++  "matched_findings": 17,
++  "by_class": {
++    "xss": {
++      "expected": 1,
++      "detected": 1
++    },
++    "sqli": {
++      "expected": 1,
++      "detected": 1
++    },
++    "path_traversal": {
++      "expected": 1,
++      "detected": 1
++    },
++    "open_redirect": {
++      "expected": 1,
++      "detected": 1
++    },
++    "ssti": {
++      "expected": 1,
++      "detected": 1
++    },
++    "csrf": {
++      "expected": 1,
++      "detected": 1
++    },
++    "information_exposure": {
++      "expected": 1,
++      "detected": 1
++    },
++    "cors": {
++      "expected": 1,
++      "detected": 1
++    },
++    "security_headers": {
++      "expected": 1,
++      "detected": 1
++    },
++    "outdated_component": {
++      "expected": 1,
++      "detected": 1
++    }
++  },
++  "recall": 1.0,
++  "precision": 1.0,
++  "strict_precision": 0.8947368421052632
++}
+\ No newline at end of file
+diff --git a/benchmarks/results/fixture.md b/benchmarks/results/fixture.md
+new file mode 100644
+index 0000000..bfb400b
+--- /dev/null
++++ b/benchmarks/results/fixture.md
+@@ -0,0 +1,32 @@
++### Benchmark: fixture (benchmarks/fixtures/vulnapp.py)
++
++Self-contained intentionally vulnerable app. Ground truth is the set of vulnerabilities deliberately written into it; every vulnerable route has a correctly-written /safe/ twin used to count false positives.
++
++
++| Metric | Value |
++| --- | --- |
++| Known vulnerabilities | 10 |
++| Detected (true positives) | 10 |
++| **Recall** | **100%** |
++| False positives (declared-clean spots flagged) | 0 |
++| **Precision** | **100%** |
++| Unlisted findings (not in truth file) | 2 |
++| Strict precision (unlisted counted against) | 89% |
++
++| Vulnerability class | Detected / Known |
++| --- | --- |
++| cors | 1 / 1 |
++| csrf | 1 / 1 |
++| information_exposure | 1 / 1 |
++| open_redirect | 1 / 1 |
++| outdated_component | 1 / 1 |
++| path_traversal | 1 / 1 |
++| security_headers | 1 / 1 |
++| sqli | 1 / 1 |
++| ssti | 1 / 1 |
++| xss | 1 / 1 |
++
++**Unlisted findings (review manually):**
++
++- idor_bola at `/item` (info) — Object-identifier-shaped parameter 'id' — IDOR/BOLA candidate (requires multi-identity testing, not yet automated)
++- idor_bola at `/safe/item` (info) — Object-identifier-shaped parameter 'id' — IDOR/BOLA candidate (requires multi-identity testing, not yet automated)
+diff --git a/benchmarks/truth/fixture.yaml b/benchmarks/truth/fixture.yaml
+new file mode 100644
+index 0000000..2f7c6d8
+--- /dev/null
++++ b/benchmarks/truth/fixture.yaml
+@@ -0,0 +1,24 @@
++target: fixture (benchmarks/fixtures/vulnapp.py)
++description: >
++  Self-contained intentionally vulnerable app. Ground truth is the set of
++  vulnerabilities deliberately written into it; every vulnerable route has a
++  correctly-written /safe/ twin used to count false positives.
++expected:
++  - {id: xss-search,        vulnerability_class: xss,                path: /search,   parameter: q}
++  - {id: sqli-item,         vulnerability_class: sqli,               path: /item,     parameter: id}
++  - {id: traversal-file,    vulnerability_class: path_traversal,     path: /file,     parameter: name}
++  - {id: redirect,          vulnerability_class: open_redirect,      path: /redirect, parameter: url}
++  - {id: ssti-greet,        vulnerability_class: ssti,               path: /greet,    parameter: name}
++  - {id: csrf-account,      vulnerability_class: csrf,               path: /account}
++  - {id: env-exposed,       vulnerability_class: information_exposure, path: /.env}
++  - {id: cors-reflection,   vulnerability_class: cors,               path: /}
++  - {id: missing-headers,   vulnerability_class: security_headers,   path: /}
++  - {id: old-apache,        vulnerability_class: outdated_component, path: /,
++     note: "Server banner advertises Apache 2.2.34 (end-of-life)"}
++negatives:
++  - {id: safe-xss,       vulnerability_class: xss,           path: /safe/search}
++  - {id: safe-sqli,      vulnerability_class: sqli,          path: /safe/item}
++  - {id: safe-traversal, vulnerability_class: path_traversal, path: /safe/file}
++  - {id: safe-redirect,  vulnerability_class: open_redirect, path: /safe/redirect}
++  - {id: safe-ssti,      vulnerability_class: ssti,          path: /safe/greet}
++  - {id: safe-csrf,      vulnerability_class: csrf,          path: /safe/account}
+diff --git a/benchmarks/truth/juice-shop.yaml b/benchmarks/truth/juice-shop.yaml
+new file mode 100644
+index 0000000..133f0fe
+--- /dev/null
++++ b/benchmarks/truth/juice-shop.yaml
+@@ -0,0 +1,24 @@
++target: OWASP Juice Shop (bkimminich/juice-shop, unauthenticated surface)
++description: >
++  Ground truth for the parts of Juice Shop reachable WITHOUT logging in, written from
++  Juice Shop's published challenge list and observed behaviour — not from SENTINEL's
++  output. Several entries are known to be outside what a deterministic, non-JS-executing
++  scanner can find (DOM XSS, JSON-body SQLi); they stay in the denominator on purpose so
++  the recall figure is honest. Verify each entry against your Juice Shop version before
++  quoting numbers; challenge routes occasionally move between releases.
++expected:
++  - {id: ftp-directory,   vulnerability_class: information_exposure, path: /ftp,
++     note: "Directory listing with confidential files. SENTINEL only probes a fixed list of root-level paths (.env, .git/HEAD ...), so a miss here is a coverage gap."}
++  - {id: metrics-exposed, vulnerability_class: information_exposure, path: /metrics,
++     note: "Prometheus metrics endpoint exposed without auth."}
++  - {id: sqli-search,     vulnerability_class: sqli,                 path: /rest/products/search, parameter: q,
++     note: "Reachable only if JS/route discovery finds the API route; the SPA does not link to it."}
++  - {id: open-redirect,   vulnerability_class: open_redirect,        path: /redirect, parameter: to,
++     note: "Allow-list bypass challenge; route is not linked from the SPA."}
++  - {id: dom-xss-search,  vulnerability_class: xss,                  path: "/",
++     note: "DOM-based XSS in the client-side search route. Out of design scope: SENTINEL tests server-side reflection and does not execute JS."}
++  - {id: cors-wildcard,   vulnerability_class: cors,                 path: /,
++     note: "Access-Control-Allow-Origin: * on every response."}
++  - {id: missing-csp,     vulnerability_class: security_headers,     path: /,
++     note: "No Content-Security-Policy header by default."}
++negatives: []
+diff --git a/docs/benchmarks.md b/docs/benchmarks.md
+new file mode 100644
+index 0000000..eac8094
+--- /dev/null
++++ b/docs/benchmarks.md
+@@ -0,0 +1,47 @@
++# Benchmarks
++
++SENTINEL's detection is scored against ground truth, not asserted.
++
++## Method
++1. A **truth file** (`benchmarks/truth/<target>.yaml`) lists the vulnerabilities known to exist
++   (`expected`) and places known to be clean (`negatives`). It is written from knowledge of the
++   target, never from SENTINEL's output — otherwise the score would be circular.
++2. A scan runs against the target in `active` mode (`scripts/benchmark.sh`).
++3. `sentinel benchmark score SCAN_ID --truth FILE --storage-path DB` matches findings to truth
++   by **vulnerability class + URL path**.
++
++| Term | Meaning |
++| --- | --- |
++| True positive | expected vulnerability matched by ≥1 finding of the same class on the same path |
++| False negative | expected vulnerability no finding matched (listed in the report with a note) |
++| False positive | a finding on a declared-clean place |
++| Unlisted | a finding matching neither list — shown separately, never silently counted as correct |
++| Recall | true positives / expected |
++| Precision | matched findings / (matched findings + false positives) |
++| Strict precision | same, but unlisted findings also count against SENTINEL |
++
++Findings the verification engine already marked `false_positive` are ignored, as in reports.
++
++## Targets
++- **fixture** — `benchmarks/fixtures/vulnapp.py`, standard-library only, binds 127.0.0.1. Every
++  vulnerable route has a correct `/safe/` twin. Runs in CI with a recall gate. It is a
++  regression suite written by the same author as the scanners; treat 100% as "no regression".
++- **juice-shop** — `bkimminich/juice-shop` in Docker, unauthenticated surface only. Entries known
++  to be beyond a deterministic non-JS scanner stay in the denominator on purpose. Verify the
++  entries against your Juice Shop version before quoting numbers.
++- **DVWA** — not supported yet: it requires an authenticated session and SENTINEL's crawler has
++  no authenticated crawling.
++
++## Running
++```bash
++scripts/benchmark.sh fixture
++MIN_RECALL=0.9 scripts/benchmark.sh fixture     # exit 1 on regression (used by CI)
++scripts/benchmark.sh juice-shop                  # requires Docker
++```
++Outputs `benchmarks/results/<target>.md` and `.json`. Only scan targets you own or are
++authorized to test; the fixture and Juice Shop are bound to 127.0.0.1.
++
++## What the benchmark already found
++Writing the fixture exposed a real crawler bug: query parameters of non-HTML responses
++(`/download?file=…` returning text/plain) were dropped, so those endpoints were never tested for
++path traversal. Fixed in v0.21.0 with a regression test.
+diff --git a/docs/development.md b/docs/development.md
+index 97c0624..fc3cfa9 100644
+--- a/docs/development.md
++++ b/docs/development.md
+@@ -21,6 +21,7 @@ and tested before the next one starts. No phase jumps ahead into later functiona
+ | 9 | Verification & Correlation | ✅ |
+ | 10 | Reporting | ✅ |
+ | 11 | Dashboard | ✅ |
++| — | Benchmark harness — ground-truth scoring, vulnerable fixture, CI recall gate (`app/benchmark/`) | ✅ v0.21.0 |
+ | 12 | Research / Advanced Intelligence | ⏳ next |
+ 
+ ## Post-roadmap work (after Phase 12 was set as "next")
+@@ -37,8 +38,8 @@ they don't displace Phase 12 (still pending — see below):
+ | 9b | Role-swap authorization (`app/scanners/role_swap_authorization.py`) + race condition detection (`app/scanners/race_condition.py`) | ✅ |
+ | — | `sentinel scan quickstart <url>` CLI command — full pipeline from one command | ✅ |
+ | — | Dashboard usability pass — hero "paste a URL" UI, live polling progress bar (`app/dashboard/progress_store.py`) | ✅ |
+-| 9c | Subdomain enumeration + tech-version advisory flagging | ⏳ next |
+-| 12 | Research / Advanced Intelligence (attack-surface graph, adaptive test prioritization, cross-endpoint correlation, scan history comparison/regression detection) | ⏳ pending, after 9c |
++| 9c | Subdomain enumeration + tech-version advisory flagging | ✅ v0.20.0 |
++| 12 | Research / Advanced Intelligence (attack-surface graph, adaptive test prioritization, cross-endpoint correlation, scan history comparison/regression detection) | ⏳ next |
+ 
+ Current scanner count: 21 (`app/scanners/registry.py`'s `build_default_scanners()`).
+ Current test count: see `CHANGELOG.md`'s most recent entry for the exact
+diff --git a/docs/scanners.md b/docs/scanners.md
+index cda9976..1d82ec4 100644
+--- a/docs/scanners.md
++++ b/docs/scanners.md
+@@ -284,6 +284,47 @@ when it does fire, since a genuine race condition on a money/inventory/vote-
+ shaped endpoint is a serious business-logic bug regardless of the low
+ detection confidence. Requires ACTIVE mode.
+ 
++## Technology-version advisories (Phase 9c)
++
++`scan test` evaluates the technologies the crawl already fingerprinted
++(`app/intelligence/advisories.py`) and records an `outdated_component` finding
++when a *detected version* is end-of-life or from a long-unmaintained branch.
++
++| Technology | Flagged when | Severity |
++| --- | --- | --- |
++| PHP | < 8.2 | medium |
++| Apache httpd | < 2.4 | medium |
++| nginx | < 1.22 | low |
++| Microsoft-IIS | < 10.0 | medium |
++| Drupal | major < 10 | medium |
++
++What it deliberately does not do: no CVE/NVD lookup, no network access, no
++claim that anything is *vulnerable*, no exploit suggestions. A version banner
++is attacker-controllable and distro packages backport fixes without changing
++it, so these findings are `needs_manual_review`, severity-capped at medium and
++confidence-capped at medium. Extend by appending a rule to `_RULES`.
++
++## Subdomain discovery (Phase 9c)
++
++```bash
++sentinel scan subdomains SCAN_ID --config my.yaml                 # passive (crt.sh)
++sentinel scan subdomains SCAN_ID --config my.yaml --brute         # + DNS wordlist
++sentinel scan subdomains SCAN_ID --config my.yaml --domain example.com
++sentinel scan subdomains-review SCAN_ID dev.example.com --config my.yaml          # approve
++sentinel scan subdomains-review SCAN_ID old.example.com --reject --config my.yaml
++```
++
++- Results are **candidates**. Nothing discovered is scanned or added to scope;
++  approving prints the `target.scope.allow` line for you to add by hand.
++- `--domain` must equal, contain, or sit under a host already in
++  `target.scope.allow`, and may not be a bare public suffix (the built-in suffix
++  list is small, not the full public-suffix list).
++- Passive mode sends the domain name to crt.sh (third party), never to the
++  target. `--brute` sends DNS queries only (~55 labels); wildcard DNS is
++  detected and the results discarded. No HTTP traffic goes to the target.
++- crt.sh is occasionally slow or returns errors; that is reported as a note, not
++  a crash.
++
+ ## Verifying scanner coverage against a real target
+ 
+ `scan test`'s terminal output ends with a per-scanner coverage summary,
+diff --git a/pyproject.toml b/pyproject.toml
+index 2e814cf..95a8b0a 100644
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -1,6 +1,6 @@
+ [project]
+ name = "sentinel"
+-version = "0.19.0"
++version = "0.21.0"
+ description = "AI-assisted context-aware web application security testing and vulnerability verification platform (authorized use only)."
+ readme = "README.md"
+ requires-python = ">=3.11"
+diff --git a/scripts/benchmark.sh b/scripts/benchmark.sh
+new file mode 100755
+index 0000000..5e2890e
+--- /dev/null
++++ b/scripts/benchmark.sh
+@@ -0,0 +1,58 @@
++#!/usr/bin/env bash
++# Run a SENTINEL benchmark end to end and print the score.
++#   scripts/benchmark.sh fixture        # no Docker needed (also what CI runs)
++#   scripts/benchmark.sh juice-shop     # needs Docker; pulls bkimminich/juice-shop
++# Output: benchmarks/results/<target>.md and .json
++set -euo pipefail
++
++TARGET="${1:-fixture}"
++ROOT="$(cd "$(dirname "$0")/.." && pwd)"
++WORK="$(mktemp -d)"
++RESULTS="$ROOT/benchmarks/results"
++SENTINEL="${SENTINEL:-sentinel}"
++MIN_RECALL="${MIN_RECALL:-0}"
++mkdir -p "$RESULTS"
++cleanup() {
++  [[ -n "${SERVER_PID:-}" ]] && kill "$SERVER_PID" 2>/dev/null || true
++  [[ -n "${CONTAINER:-}" ]] && docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
++  rm -rf "$WORK"
++}
++trap cleanup EXIT
++
++wait_for() {  # wait_for URL
++  for _ in $(seq 1 90); do
++    curl -fsS -o /dev/null "$1" 2>/dev/null && return 0
++    sleep 1
++  done
++  echo "target did not come up: $1" >&2; exit 1
++}
++
++case "$TARGET" in
++  fixture)
++    PORT=8765; URL="http://127.0.0.1:$PORT"
++    python3 "$ROOT/benchmarks/fixtures/vulnapp.py" --port "$PORT" >/dev/null &
++    SERVER_PID=$!
++    wait_for "$URL/"
++    ;;
++  juice-shop)
++    command -v docker >/dev/null || { echo "docker is required for juice-shop" >&2; exit 1; }
++    PORT=3000; URL="http://127.0.0.1:$PORT"
++    CONTAINER="$(docker run -d --rm -p 127.0.0.1:$PORT:3000 bkimminich/juice-shop)"
++    wait_for "$URL/"
++    ;;
++  *) echo "unknown target: $TARGET (fixture | juice-shop)" >&2; exit 2 ;;
++esac
++
++echo ">> scanning $URL (active mode)"
++cd "$WORK"
++OUT="$("$SENTINEL" scan quickstart "$URL" --mode active --storage-path "$WORK/bench.db" --output-dir "$WORK/reports")"
++echo "$OUT" | tail -3
++SCAN_ID="$(echo "$OUT" | sed -n 's/^Done\. Scan ID: //p' | tail -1)"
++[[ -n "$SCAN_ID" ]] || { echo "could not find scan id in output" >&2; exit 1; }
++
++"$SENTINEL" benchmark score "$SCAN_ID" \
++  --truth "$ROOT/benchmarks/truth/$TARGET.yaml" \
++  --storage-path "$WORK/bench.db" \
++  --markdown "$RESULTS/$TARGET.md" --json "$RESULTS/$TARGET.json" \
++  --min-recall "$MIN_RECALL"
++echo ">> wrote $RESULTS/$TARGET.md"
+diff --git a/tests/test_advisories.py b/tests/test_advisories.py
+new file mode 100644
+index 0000000..bd4484b
+--- /dev/null
++++ b/tests/test_advisories.py
+@@ -0,0 +1,101 @@
++import pytest
++
++from app.intelligence.advisories import (
++    advisories_to_findings,
++    evaluate_technology,
++    parse_version,
++)
++from app.reporting.knowledge_base import get_knowledge
++
++
++@pytest.mark.parametrize(
++    "raw,expected",
++    [
++        ("8.1.2", (8, 1, 2)),
++        ("7.4.33-1+deb11u1", (7, 4, 33)),
++        ("v1.18.0", (1, 18, 0)),
++        ("2.4", (2, 4)),
++        ("", None),
++        (None, None),
++        ("banana", None),
++    ],
++)
++def test_parse_version(raw, expected):
++    assert parse_version(raw) == expected
++
++
++def test_old_php_is_flagged_end_of_life():
++    advisories = evaluate_technology("PHP", "7.4.33")
++    assert len(advisories) == 1
++    assert advisories[0].kind == "end_of_life"
++    assert advisories[0].severity == "medium"
++
++
++def test_supported_php_not_flagged():
++    assert evaluate_technology("PHP", "8.3.1") == []
++
++
++def test_php_8_1_boundary():
++    assert evaluate_technology("PHP", "8.1.99")
++    assert evaluate_technology("PHP", "8.2.0") == []
++
++
++def test_apache_2_2_flagged_2_4_not():
++    assert evaluate_technology("Apache", "2.2.34")
++    assert evaluate_technology("Apache", "2.4.58") == []
++
++
++def test_nginx_old_is_low_severity_only():
++    advisories = evaluate_technology("Nginx", "1.14.0")
++    assert [a.severity for a in advisories] == ["low"]
++    assert evaluate_technology("Nginx", "1.26.2") == []
++
++
++def test_iis_before_10_flagged():
++    assert evaluate_technology("Microsoft-IIS", "7.5")
++    assert evaluate_technology("Microsoft-IIS", "10.0") == []
++
++
++def test_drupal_major_from_generator_name():
++    advisories = evaluate_technology("Drupal 7 (https://www.drupal.org)", None)
++    assert advisories and advisories[0].technology == "Drupal"
++    assert evaluate_technology("Drupal 10 (https://www.drupal.org)", None) == []
++
++
++def test_unknown_or_missing_version_never_guessed():
++    assert evaluate_technology("PHP", None) == []
++    assert evaluate_technology("PHP", "weird") == []
++    assert evaluate_technology("SomethingElse", "1.0") == []
++
++
++def test_findings_cap_confidence_and_never_claim_vulnerable():
++    findings = advisories_to_findings(
++        "https://app.example.com/",
++        [("PHP", "7.4.33", "high", "header:x-powered-by")],
++    )
++    assert len(findings) == 1
++    f = findings[0]
++    assert f.tool_name == "tech_advisory"
++    assert f.metadata["vulnerability_class"] == "outdated_component"
++    assert f.metadata["confidence"] == "medium"  # high detection -> medium finding, never above
++    assert f.severity in {"low", "medium"}
++    assert "vulnerable" not in f.title.lower()
++    assert "backport" in f.raw_output
++
++
++def test_low_confidence_detection_stays_low():
++    findings = advisories_to_findings("https://x/", [("PHP", "5.6.0", "low", "cookie:PHPSESSID")])
++    assert findings[0].metadata["confidence"] == "low"
++
++
++def test_duplicate_detections_deduplicated():
++    findings = advisories_to_findings(
++        "https://x/",
++        [("PHP", "7.4.1", "high", "header:server"), ("PHP", "7.4.1", "high", "header:x-powered-by")],
++    )
++    assert len(findings) == 1
++
++
++def test_knowledge_base_has_outdated_component():
++    entry = get_knowledge("outdated_component")
++    assert entry is not None and entry.cwe_id == "CWE-1104"
+diff --git a/tests/test_benchmark.py b/tests/test_benchmark.py
+new file mode 100644
+index 0000000..659a09b
+--- /dev/null
++++ b/tests/test_benchmark.py
+@@ -0,0 +1,174 @@
++import textwrap
++from pathlib import Path
++
++import pytest
++from typer.testing import CliRunner
++
++from app.benchmark.render import render_markdown
++from app.benchmark.scoring import FindingView, score
++from app.benchmark.truth import TruthError, load_truth
++from app.cli.main import app
++from app.storage.db import get_engine, init_db, make_session_factory, session_scope
++from app.storage.repository import FindingsRepository, ScanRepository, TargetRepository
++
++TRUTH_YAML = textwrap.dedent(
++    """
++    target: t
++    description: d
++    expected:
++      - {id: a, vulnerability_class: xss, path: /search}
++      - {id: b, vulnerability_class: sqli, path: /item}
++      - {id: c, vulnerability_class: information_exposure, path: "/files/*"}
++    negatives:
++      - {id: n1, vulnerability_class: xss, path: /safe/search}
++    """
++)
++
++
++@pytest.fixture()
++def truth_file(tmp_path: Path) -> Path:
++    path = tmp_path / "truth.yaml"
++    path.write_text(TRUTH_YAML)
++    return path
++
++
++def fv(cls, url, status="unverified", sev="medium"):
++    return FindingView(cls, url, severity=sev, title=f"{cls} finding", verification_status=status)
++
++
++def test_load_truth_valid_and_shipped_files_parse():
++    for name in ("fixture", "juice-shop"):
++        t = load_truth(Path(__file__).parent.parent / "benchmarks" / "truth" / f"{name}.yaml")
++        assert t.expected
++
++
++def test_load_truth_rejects_bad_files(tmp_path):
++    for body in ("- just a list", "target: x\nexpected: []", "target: x\nexpected: [{id: a}]"):
++        path = tmp_path / "bad.yaml"
++        path.write_text(body)
++        with pytest.raises(TruthError):
++            load_truth(path)
++    path = tmp_path / "dup.yaml"
++    path.write_text(
++        "target: x\nexpected:\n - {id: a, vulnerability_class: xss, path: /a}\n"
++        " - {id: a, vulnerability_class: sqli, path: /b}\n"
++    )
++    with pytest.raises(TruthError):
++        load_truth(path)
++    with pytest.raises(TruthError):
++        load_truth(tmp_path / "missing.yaml")
++
++
++def test_score_true_and_false_positives_and_unlisted(truth_file):
++    truth = load_truth(truth_file)
++    result = score(
++        truth,
++        [
++            fv("xss", "http://h/search?q=%3Cx%3E"),  # TP a
++            fv("xss", "http://h/safe/search?q=1"),  # FP (declared clean)
++            fv("information_exposure", "http://h/files/secret.txt"),  # TP c via prefix
++            fv("csrf", "http://h/form"),  # unlisted
++        ],
++    )
++    assert sorted(result.true_positives) == ["a", "c"]
++    assert [fn["id"] for fn in result.false_negatives] == ["b"]
++    assert len(result.false_positives) == 1
++    assert len(result.unlisted) == 1
++    assert result.recall == pytest.approx(2 / 3)
++    assert result.precision == pytest.approx(2 / 3)  # 2 matched findings, 1 FP
++    assert result.strict_precision == pytest.approx(2 / 4)
++
++
++def test_class_must_match_not_just_path(truth_file):
++    result = score(load_truth(truth_file), [fv("sqli", "http://h/search?q=1")])
++    assert result.true_positives == []  # /search is xss in truth, not sqli
++
++
++def test_verifier_false_positives_are_ignored(truth_file):
++    result = score(
++        load_truth(truth_file), [fv("xss", "http://h/search?q=1", status="false_positive")]
++    )
++    assert result.true_positives == []
++    assert result.unlisted == [] and result.false_positives == []
++
++
++def test_many_findings_for_one_expected_count_once(truth_file):
++    result = score(
++        load_truth(truth_file),
++        [fv("xss", "http://h/search?q=1"), fv("xss", "http://h/search?q=2")],
++    )
++    assert result.true_positives == ["a"]
++    assert result.recall == pytest.approx(1 / 3)
++
++
++def test_no_findings_gives_zero_recall_and_no_precision(truth_file):
++    result = score(load_truth(truth_file), [])
++    assert result.recall == 0.0
++    assert result.precision is None
++
++
++def test_render_markdown_lists_misses(truth_file):
++    md = render_markdown(score(load_truth(truth_file), [fv("xss", "http://h/search?q=1")]))
++    assert "**Recall**" in md and "33%" in md
++    assert "`b`" in md and "Missed" in md
++
++
++runner = CliRunner()
++
++
++@pytest.fixture()
++def populated_db(tmp_path: Path):
++    import asyncio
++
++    db = tmp_path / "b.db"
++
++    async def seed() -> str:
++        engine = get_engine(str(db))
++        await init_db(engine)
++        factory = make_session_factory(engine)
++        async with session_scope(factory) as session:
++            target = await TargetRepository(session).create("t", {"allow": ["h"]})
++            scan = await ScanRepository(session).create(target.id, "active", {})
++            from app.storage.repository import AttackSurfaceRepository
++            from app.tools.models import NormalizedFinding
++
++            host = await AttackSurfaceRepository(session).get_or_create_host(target.id, "h", scan.id)
++            ep = await AttackSurfaceRepository(session).get_or_create_endpoint(
++                host.id, "/search", "GET", scan.id, source="crawl"
++            )
++            repo = FindingsRepository(session)
++            test = await repo.create_test(scan.id, ep.id, "xss", "reflected_xss")
++            await repo.create_finding_from_normalized(
++                scan.id,
++                test.id,
++                NormalizedFinding("reflected_xss", None, "xss", "medium", "http://h/search?q=1", "raw",
++                                  {"vulnerability_class": "xss"}),
++            )
++            scan_id = scan.id
++        await engine.dispose()
++        return scan_id
++
++    return str(db), asyncio.run(seed())
++
++
++def test_cli_score_reports_and_enforces_gates(populated_db, truth_file, tmp_path):
++    db, scan_id = populated_db
++    base = ["benchmark", "score", scan_id, "--truth", str(truth_file), "--storage-path", db]
++
++    ok = runner.invoke(app, base + ["--json", str(tmp_path / "o.json"), "--markdown", str(tmp_path / "o.md")])
++    assert ok.exit_code == 0, ok.output
++    assert (tmp_path / "o.json").exists() and (tmp_path / "o.md").read_text().startswith("### Benchmark")
++
++    gated = runner.invoke(app, base + ["--min-recall", "0.9"])
++    assert gated.exit_code == 1
++    assert "recall" in gated.output.lower()
++
++
++def test_cli_score_unknown_scan_and_bad_truth(populated_db, truth_file, tmp_path):
++    db, _ = populated_db
++    r = runner.invoke(app, ["benchmark", "score", "nope", "--truth", str(truth_file), "--storage-path", db])
++    assert r.exit_code == 2
++    bad = tmp_path / "bad.yaml"
++    bad.write_text("- x")
++    r = runner.invoke(app, ["benchmark", "score", "nope", "--truth", str(bad), "--storage-path", db])
++    assert r.exit_code == 2
+diff --git a/tests/test_cli_subdomains.py b/tests/test_cli_subdomains.py
+new file mode 100644
+index 0000000..3dbcf9d
+--- /dev/null
++++ b/tests/test_cli_subdomains.py
+@@ -0,0 +1,113 @@
++import textwrap
++from pathlib import Path
++
++import pytest
++from typer.testing import CliRunner
++
++import app.cli.main as cli
++from app.cli.main import app
++from app.discovery.subdomains import SubdomainResult
++
++runner = CliRunner()
++
++
++def _row(output: str, host: str) -> str:
++    """The table row for `host` (not the 'root: N candidate(s)' summary line)."""
++    return next(
++        l for l in output.splitlines() if l.strip().startswith(host + " ") and ":" not in l.split()[0]
++    )
++
++
++@pytest.fixture()
++def cfg(tmp_path: Path) -> Path:
++    path = tmp_path / "c.yaml"
++    path.write_text(
++        textwrap.dedent(
++            f"""
++            target:
++              name: "sub-test"
++              scope:
++                allow:
++                  - "www.smoke-test.local"
++                deny: []
++            scan:
++              mode: passive
++            storage_path: "{tmp_path / 'sub.db'}"
++            log_level: "WARNING"
++            """
++        )
++    )
++    return path
++
++
++@pytest.fixture()
++def scan_id(cfg: Path) -> str:
++    result = runner.invoke(app, ["scan", "create", "--config", str(cfg)])
++    assert result.exit_code == 0, result.output
++    return result.output.strip().split()[-1]
++
++
++@pytest.fixture()
++def fake_enumeration(monkeypatch):
++    async def fake(domain, **kwargs):
++        return [
++            SubdomainResult("www.smoke-test.local", {"crt.sh"}, ["203.0.113.1"]),
++            SubdomainResult("dev.smoke-test.local", {"crt.sh", "dns_wordlist"}, []),
++        ]
++
++    monkeypatch.setattr(cli, "enumerate_subdomains", fake)
++
++
++def test_subdomains_stores_candidates_and_marks_scope(cfg, scan_id, fake_enumeration):
++    result = runner.invoke(app, ["scan", "subdomains", scan_id, "--config", str(cfg)])
++    assert result.exit_code == 0, result.output
++    assert "crt.sh (third party)" in result.output
++    www = _row(result.output, "www.smoke-test.local")
++    dev = _row(result.output, "dev.smoke-test.local")
++    assert "in scope" in www and "NOT in scope" not in www
++    assert "NOT in scope" in dev and "no DNS answer" in dev
++    assert "None of these are scanned" in result.output
++
++
++def test_subdomains_rejects_unrelated_domain(cfg, scan_id):
++    result = runner.invoke(
++        app, ["scan", "subdomains", scan_id, "--config", str(cfg), "--domain", "other.com"]
++    )
++    assert result.exit_code == 1
++    assert "unrelated" in result.output
++
++
++def test_subdomains_requires_a_source(cfg, scan_id):
++    result = runner.invoke(
++        app, ["scan", "subdomains", scan_id, "--config", str(cfg), "--no-passive"]
++    )
++    assert result.exit_code == 1
++
++
++def test_review_approve_prints_scope_snippet_and_does_not_edit_config(cfg, scan_id, fake_enumeration):
++    runner.invoke(app, ["scan", "subdomains", scan_id, "--config", str(cfg)])
++    before = cfg.read_text()
++    result = runner.invoke(
++        app, ["scan", "subdomains-review", scan_id, "dev.smoke-test.local", "--config", str(cfg)]
++    )
++    assert result.exit_code == 0, result.output
++    assert 'Marked 1 host(s) approved' in result.output
++    assert '- "dev.smoke-test.local"' in result.output
++    assert cfg.read_text() == before  # scope is never edited for the operator
++
++    listing = runner.invoke(app, ["scan", "subdomains", scan_id, "--config", str(cfg)])
++    dev = _row(listing.output, "dev.smoke-test.local")
++    assert "approved" in dev  # decision survives re-discovery
++
++
++def test_review_reject_and_unknown_host(cfg, scan_id, fake_enumeration):
++    runner.invoke(app, ["scan", "subdomains", scan_id, "--config", str(cfg)])
++    result = runner.invoke(
++        app,
++        ["scan", "subdomains-review", scan_id, "dev.smoke-test.local", "ghost.smoke-test.local",
++         "--reject", "--config", str(cfg)],
++    )
++    assert result.exit_code == 0
++    assert "Marked 1 host(s) rejected" in result.output
++    assert "not a stored candidate" in result.output
++    assert "add to target.scope.allow" not in result.output
+diff --git a/tests/test_crawler.py b/tests/test_crawler.py
+index 00f1787..f2cf5a6 100644
+--- a/tests/test_crawler.py
++++ b/tests/test_crawler.py
+@@ -97,3 +97,35 @@ async def test_respects_max_depth():
+ 
+     # depth 0 means only the seed page itself is fetched, no links followed
+     assert summary.visited_count == 1
++
++
++@pytest.mark.asyncio
++async def test_query_params_recorded_for_non_html_responses():
++    """Regression: /download?file=x returning text/plain or JSON used to lose its
++    query parameters, so parameter-level scanners (path traversal, SQLi...) never
++    saw it."""
++
++    def handler(request: httpx.Request) -> httpx.Response:
++        url = str(request.url)
++        if url == "https://app.example.com/":
++            return httpx.Response(
++                200,
++                headers={"Content-Type": "text/html"},
++                content=b'<a href="/download?file=a.txt&mode=raw">dl</a><a href="/api?id=7">api</a>',
++            )
++        if url.startswith("https://app.example.com/download"):
++            return httpx.Response(200, headers={"Content-Type": "text/plain"}, content=b"hello")
++        if url.startswith("https://app.example.com/api"):
++            return httpx.Response(200, headers={"Content-Type": "application/json"}, content=b"{}")
++        return httpx.Response(404, headers={"Content-Type": "text/html"}, content=b"nf")
++
++    scope = ScopeEngine(allow=["app.example.com"])
++    rate_limiter = RateLimiter(requests_per_second=1000, concurrency=5, max_requests=1000)
++    async with SentinelHTTPClient(
++        scope=scope, rate_limiter=rate_limiter, transport=httpx.MockTransport(handler)
++    ) as client:
++        summary = await Crawler(http_client=client, max_depth=2).crawl(["https://app.example.com/"])
++
++    by_path = {p.url.split("example.com")[1].split("?")[0]: p for p in summary.pages}
++    assert {q.name for q in by_path["/download"].query_parameters} == {"file", "mode"}
++    assert {q.name for q in by_path["/api"].query_parameters} == {"id"}
+diff --git a/tests/test_subdomain_repository.py b/tests/test_subdomain_repository.py
+new file mode 100644
+index 0000000..c95a9f9
+--- /dev/null
++++ b/tests/test_subdomain_repository.py
+@@ -0,0 +1,43 @@
++import pytest
++
++from app.storage.db import get_engine, init_db, make_session_factory, session_scope
++from app.storage.repository import ScanRepository, SubdomainRepository, TargetRepository
++
++
++@pytest.fixture()
++async def ids(tmp_path):
++    engine = get_engine(str(tmp_path / "t.db"))
++    await init_db(engine)
++    factory = make_session_factory(engine)
++    async with session_scope(factory) as session:
++        target = await TargetRepository(session).create("t", {"allow": ["example.com"]})
++        scan = await ScanRepository(session).create(target.id, "passive", {})
++        ids = (target.id, scan.id)
++    yield factory, ids
++    await engine.dispose()
++
++
++async def test_upsert_merges_sources_and_keeps_status(ids):
++    factory, (target_id, scan_id) = ids
++    async with session_scope(factory) as session:
++        repo = SubdomainRepository(session)
++        await repo.upsert(target_id, scan_id, "a.example.com", ["crt.sh"], [], False)
++        assert await repo.set_status(target_id, "A.example.com", "approved")
++    async with session_scope(factory) as session:
++        repo = SubdomainRepository(session)
++        await repo.upsert(target_id, scan_id, "a.example.com", ["dns_wordlist"], ["1.2.3.4"], True)
++        rows = await repo.list_for_target(target_id)
++    assert len(rows) == 1
++    assert rows[0].sources == ["crt.sh", "dns_wordlist"]
++    assert rows[0].resolved_ips == ["1.2.3.4"]
++    assert rows[0].status == "approved"  # re-discovery never resets the decision
++    assert rows[0].in_scope is True
++
++
++async def test_set_status_unknown_host_and_invalid_status(ids):
++    factory, (target_id, _) = ids
++    async with session_scope(factory) as session:
++        repo = SubdomainRepository(session)
++        assert await repo.set_status(target_id, "nope.example.com", "approved") is False
++        with pytest.raises(ValueError):
++            await repo.set_status(target_id, "nope.example.com", "bogus")
+diff --git a/tests/test_subdomains.py b/tests/test_subdomains.py
+new file mode 100644
+index 0000000..ac7254e
+--- /dev/null
++++ b/tests/test_subdomains.py
+@@ -0,0 +1,114 @@
++import httpx
++import pytest
++
++from app.discovery.subdomains import (
++    SubdomainError,
++    clean_candidate,
++    collect_crtsh,
++    derive_roots,
++    enumerate_subdomains,
++    validate_domain,
++)
++
++
++def test_derive_roots_from_scope_rules():
++    roots = derive_roots(["*.example.com", "https://api.example.org/v1", "10.0.0.5", "example.com"])
++    assert roots == ["example.com", "api.example.org"]
++
++
++def test_validate_domain_accepts_parent_child_and_equal():
++    allow = ["www.example.com"]
++    assert validate_domain("example.com", allow) == "example.com"
++    assert validate_domain("www.example.com", allow) == "www.example.com"
++    assert validate_domain("a.www.example.com", allow) == "a.www.example.com"
++
++
++def test_validate_domain_rejects_unrelated_and_public_suffix():
++    with pytest.raises(SubdomainError):
++        validate_domain("other.com", ["www.example.com"])
++    with pytest.raises(SubdomainError):
++        validate_domain("edu.np", ["www.college.edu.np"])
++    with pytest.raises(SubdomainError):
++        validate_domain("not a domain", ["example.com"])
++
++
++def test_clean_candidate_filters():
++    assert clean_candidate("*.Dev.Example.com", "example.com") == "dev.example.com"
++    assert clean_candidate("evil.com", "example.com") is None
++    assert clean_candidate("notexample.com", "example.com") is None
++    assert clean_candidate("user@example.com", "example.com") is None
++    assert clean_candidate("", "example.com") is None
++
++
++def _crt_client(payload, status=200):
++    def handler(request: httpx.Request) -> httpx.Response:
++        assert request.url.host == "crt.sh"
++        return httpx.Response(status, json=payload)
++
++    return httpx.AsyncClient(transport=httpx.MockTransport(handler))
++
++
++async def test_collect_crtsh_parses_multiline_and_filters_out_of_root():
++    payload = [
++        {"name_value": "a.example.com\n*.b.example.com"},
++        {"name_value": "example.com"},
++        {"name_value": "unrelated.net"},
++    ]
++    async with _crt_client(payload) as client:
++        names = await collect_crtsh("example.com", client)
++    assert names == {"a.example.com", "b.example.com", "example.com"}
++
++
++async def test_collect_crtsh_raises_on_http_error_and_bad_shape():
++    async with _crt_client([], status=502) as client:
++        with pytest.raises(SubdomainError):
++            await collect_crtsh("example.com", client)
++    async with _crt_client({"oops": 1}) as client:
++        with pytest.raises(SubdomainError):
++            await collect_crtsh("example.com", client)
++
++
++async def test_enumerate_passive_resolves_and_reports_unresolved():
++    async def resolver(host):
++        return ["203.0.113.5"] if host == "a.example.com" else []
++
++    async with _crt_client([{"name_value": "a.example.com\nb.example.com"}]) as client:
++        results = await enumerate_subdomains("example.com", client=client, resolver=resolver)
++    by_host = {r.hostname: r for r in results}
++    assert by_host["a.example.com"].ips == ["203.0.113.5"]
++    assert by_host["b.example.com"].ips == []
++    assert by_host["a.example.com"].sources == {"crt.sh"}
++
++
++async def test_passive_failure_becomes_note_not_crash():
++    async def resolver(host):
++        return []
++
++    notes: list[str] = []
++    async with _crt_client([], status=500) as client:
++        results = await enumerate_subdomains(
++            "example.com", client=client, resolver=resolver, notes=notes
++        )
++    assert results == []
++    assert any("crt.sh" in n for n in notes)
++
++
++async def test_brute_force_finds_resolving_labels_only():
++    async def resolver(host):
++        return ["198.51.100.1"] if host in {"www.example.com", "api.example.com"} else []
++
++    results = await enumerate_subdomains("example.com", passive=False, brute=True, resolver=resolver)
++    assert [r.hostname for r in results] == ["api.example.com", "www.example.com"]
++    assert all(r.sources == {"dns_wordlist"} for r in results)
++
++
++async def test_wildcard_dns_discards_brute_results():
++    async def resolver(host):
++        return ["192.0.2.9"]  # everything resolves
++
++    notes: list[str] = []
++    results = await enumerate_subdomains(
++        "example.com", passive=False, brute=True, resolver=resolver, notes=notes
++    )
++    assert results == []
++    assert any("wildcard" in n.lower() for n in notes)
+diff --git a/tests/test_url_normalizer.py b/tests/test_url_normalizer.py
+index 4448407..186bfa9 100644
+--- a/tests/test_url_normalizer.py
++++ b/tests/test_url_normalizer.py
+@@ -33,3 +33,26 @@ def test_empty_path_becomes_root():
+ 
+ def test_endpoint_key_returns_host_and_path():
+     assert endpoint_key("https://App.Example.com/foo/?a=1") == ("app.example.com", "/foo")
++
++
++from app.discovery.url_normalizer import host_key
++
++
++def test_host_key_keeps_non_default_port():
++    assert host_key("http://localhost:8080/a/b") == "localhost:8080"
++    assert host_key("https://App.Example.com:8443/x") == "app.example.com:8443"
++
++
++def test_host_key_strips_default_ports_and_lowercases():
++    assert host_key("https://App.Example.com:443/") == "app.example.com"
++    assert host_key("http://example.com:80/") == "example.com"
++    assert host_key("https://example.com/") == "example.com"
++
++
++def test_host_key_non_default_port_for_wrong_scheme():
++    # 80 is only "default" for http — https://host:80 is a real non-default port.
++    assert host_key("https://example.com:80/") == "example.com:80"
++
++
++def test_host_key_ipv6_literal():
++    assert host_key("http://[::1]:3000/") == "[::1]:3000"
