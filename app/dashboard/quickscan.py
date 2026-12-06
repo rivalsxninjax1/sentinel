@@ -21,8 +21,8 @@ import re
 import sys
 import tempfile
 import uuid
+from collections.abc import Awaitable, Callable
 from pathlib import Path
-from typing import Awaitable, Callable
 from urllib.parse import urlparse
 
 import httpx
@@ -198,7 +198,7 @@ async def build_temp_config(
         try:
             extra = yaml.safe_load(extra_target_yaml)
         except yaml.YAMLError as exc:
-            raise QuickScanError(f"Advanced target config is not valid YAML: {exc}")
+            raise QuickScanError(f"Advanced target config is not valid YAML: {exc}") from None
         if extra is not None:
             if not isinstance(extra, dict):
                 raise QuickScanError(

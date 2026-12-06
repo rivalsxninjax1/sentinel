@@ -19,15 +19,15 @@ from app.storage.models import (
     Form,
     Host,
     JavaScriptAsset,
+    OOBCorrelation,
+    OOBInteraction,
     Parameter,
     Scan,
+    ScannerCoverage,
+    SubdomainCandidate,
     Target,
     Technology,
     Test,
-    OOBCorrelation,
-    OOBInteraction,
-    ScannerCoverage,
-    SubdomainCandidate,
 )
 
 
@@ -86,7 +86,9 @@ class ScanRepository:
         result = await self._session.execute(
             select(Scan, Target).join(Target, Scan.target_id == Target.id).order_by(Scan.started_at.desc())
         )
-        return list(result.all())
+        # Row is a tuple subclass; unpack explicitly so the return type is exact under
+        # any SQLAlchemy typing (2.1's Row[tuple[...]] is not an Iterable[tuple[...]]).
+        return [(scan, target) for scan, target in result.all()]
 
 
 class AttackSurfaceRepository:
@@ -522,7 +524,6 @@ class ScannerCoverageRepository:
         parameter/form-level call for the whole scan) — this does not merge
         with or delete any prior rows for the scan_id, so it should only ever
         be called once per scan."""
-        never_attempted = all_registered_names - names_run - names_skipped_mode - names_errored
         for name in all_registered_names:
             if name in names_run:
                 status = "ran"

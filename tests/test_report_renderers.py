@@ -1,5 +1,5 @@
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from app.reporting.models import (
     CorrelationSummary,
@@ -23,7 +23,7 @@ def _finding(**overrides) -> ReportFinding:
         description="injected marker reflected unescaped",
         metadata={"parameter": "q"},
         evidence=["marker reflected unescaped in response body"],
-        created_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+        created_at=datetime(2026, 1, 1, tzinfo=UTC),
         cwe_id="CWE-79",
         cwe_name="Cross-site Scripting",
         impact="Allows script execution in victims' browsers.",
@@ -40,7 +40,7 @@ def _report(**overrides) -> ReportData:
         scan_id="scan-1",
         target_name="Example Target",
         scan_mode="safe",
-        generated_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+        generated_at=datetime(2026, 1, 1, tzinfo=UTC),
         findings=[_finding()],
         excluded_false_positives=[],
         summary_by_disposition={"Potential": 1},

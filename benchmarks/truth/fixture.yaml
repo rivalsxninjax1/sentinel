@@ -1,0 +1,29 @@
+target: fixture (benchmarks/fixtures/vulnapp.py)
+description: >
+  Self-contained intentionally vulnerable app. Ground truth is the set of
+  vulnerabilities deliberately written into it; every vulnerable route has a
+  correctly-written /safe/ twin used to count false positives.
+expected:
+  - {id: xss-search,        vulnerability_class: xss,                path: /search,   parameter: q}
+  - {id: sqli-item,         vulnerability_class: sqli,               path: /item,     parameter: id}
+  - {id: traversal-file,    vulnerability_class: path_traversal,     path: /file,     parameter: name}
+  - {id: redirect,          vulnerability_class: open_redirect,      path: /redirect, parameter: url}
+  - {id: ssti-greet,        vulnerability_class: ssti,               path: /greet,    parameter: name}
+  - {id: csrf-account,      vulnerability_class: csrf,               path: /account}
+  - {id: env-exposed,       vulnerability_class: information_exposure, path: /.env}
+  - {id: metrics-exposed,   vulnerability_class: information_exposure, path: /metrics}
+  - {id: dir-listing,       vulnerability_class: information_exposure, path: /backup}
+  - {id: dir-listing-robots, vulnerability_class: information_exposure, path: /internal-files,
+     note: "Only discoverable via the Disallow entry in robots.txt"}
+  - {id: cors-reflection,   vulnerability_class: cors,               path: /}
+  - {id: missing-headers,   vulnerability_class: security_headers,   path: /}
+  - {id: old-apache,        vulnerability_class: outdated_component, path: /,
+     note: "Server banner advertises Apache 2.2.34 (end-of-life)"}
+negatives:
+  - {id: safe-xss,       vulnerability_class: xss,           path: /safe/search}
+  - {id: safe-sqli,      vulnerability_class: sqli,          path: /safe/item}
+  - {id: safe-traversal, vulnerability_class: path_traversal, path: /safe/file}
+  - {id: safe-redirect,  vulnerability_class: open_redirect, path: /safe/redirect}
+  - {id: safe-ssti,      vulnerability_class: ssti,          path: /safe/greet}
+  - {id: safe-csrf,      vulnerability_class: csrf,          path: /safe/account}
+  - {id: safe-uploads,    vulnerability_class: information_exposure, path: /uploads}

@@ -34,7 +34,7 @@ class _FakeAdapter(SecurityToolAdapter):
         return ["fake-tool-binary-that-does-not-exist", "-u", context.target_url]
 
     def parse(self, raw_output: str) -> list[dict]:
-        return [{"line": l} for l in raw_output.splitlines() if l.strip()]
+        return [{"line": ln} for ln in raw_output.splitlines() if ln.strip()]
 
     def normalize(self, parsed, context, tool_version):
         return [

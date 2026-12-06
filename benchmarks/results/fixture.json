@@ -1,0 +1,82 @@
+{
+  "target": "fixture (benchmarks/fixtures/vulnapp.py)",
+  "description": "Self-contained intentionally vulnerable app. Ground truth is the set of vulnerabilities deliberately written into it; every vulnerable route has a correctly-written /safe/ twin used to count false positives.\n",
+  "expected_total": 13,
+  "true_positives": [
+    "xss-search",
+    "sqli-item",
+    "traversal-file",
+    "redirect",
+    "ssti-greet",
+    "csrf-account",
+    "env-exposed",
+    "metrics-exposed",
+    "dir-listing",
+    "dir-listing-robots",
+    "cors-reflection",
+    "missing-headers",
+    "old-apache"
+  ],
+  "false_negatives": [],
+  "false_positives": [],
+  "unlisted": [
+    {
+      "vulnerability_class": "idor_bola",
+      "path": "/item",
+      "severity": "info",
+      "title": "Object-identifier-shaped parameter 'id' \u2014 IDOR/BOLA candidate (requires multi-identity testing, not yet automated)"
+    },
+    {
+      "vulnerability_class": "idor_bola",
+      "path": "/safe/item",
+      "severity": "info",
+      "title": "Object-identifier-shaped parameter 'id' \u2014 IDOR/BOLA candidate (requires multi-identity testing, not yet automated)"
+    }
+  ],
+  "matched_findings": 20,
+  "by_class": {
+    "xss": {
+      "expected": 1,
+      "detected": 1
+    },
+    "sqli": {
+      "expected": 1,
+      "detected": 1
+    },
+    "path_traversal": {
+      "expected": 1,
+      "detected": 1
+    },
+    "open_redirect": {
+      "expected": 1,
+      "detected": 1
+    },
+    "ssti": {
+      "expected": 1,
+      "detected": 1
+    },
+    "csrf": {
+      "expected": 1,
+      "detected": 1
+    },
+    "information_exposure": {
+      "expected": 4,
+      "detected": 4
+    },
+    "cors": {
+      "expected": 1,
+      "detected": 1
+    },
+    "security_headers": {
+      "expected": 1,
+      "detected": 1
+    },
+    "outdated_component": {
+      "expected": 1,
+      "detected": 1
+    }
+  },
+  "recall": 1.0,
+  "precision": 1.0,
+  "strict_precision": 0.9090909090909091
+}

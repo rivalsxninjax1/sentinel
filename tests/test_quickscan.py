@@ -1,4 +1,3 @@
-from pathlib import Path
 
 import pytest
 import yaml
@@ -322,7 +321,7 @@ def test_stage_timeouts_give_classify_more_time_than_crawl():
 
 
 def test_stage_timeouts_cover_every_pipeline_stage():
-    from app.dashboard.quickscan import STAGE_TIMEOUTS, _PIPELINE_STAGES
+    from app.dashboard.quickscan import _PIPELINE_STAGES, STAGE_TIMEOUTS
 
     for stage in _PIPELINE_STAGES:
         assert stage in STAGE_TIMEOUTS

@@ -3,6 +3,82 @@
 All notable changes to this project are documented here.
 Format loosely follows Keep a Changelog; versions are pre-1.0 during phased development.
 
+## [0.22.3] - Docs
+### Changed
+- README, benchmark history and Juice Shop truth notes updated with the measured 57% (4/7) and the reason for each remaining miss.
+
+## [0.22.2] - Browser discovery on pages that never go network-idle
+### Fixed
+- `BrowserEngine.discover` waited for `networkidle`; apps holding a long-poll/websocket open
+  (Juice Shop's socket.io) never idle, so the timeout discarded every observed request and no
+  browser-sourced endpoints were stored. It now waits for `load`, treats idle as best-effort,
+  and keeps what it saw. Found by inspecting the stored endpoints of a real Juice Shop scan.
+
+## [0.22.1] - Juice Shop re-run: 57% recall (4/7)
+### Fixed
+- SQLi error-based scanner now recognises Node/Sequelize `SQLITE_ERROR` responses.
+
+## [0.22.0] - Fixes driven by the first real Juice Shop benchmark (29% recall)
+Measured on v0.21.1: 2/7 detected, 0 false positives (see docs/benchmarks.md).
+### Added
+- Directory-listing detection (common dirs + `robots.txt` Disallow paths), body-signature validated.
+- Content-validated exposure checks: Prometheus metrics, actuator `/env`, server-status, phpinfo,
+  `.git/config`, Swagger/OpenAPI.
+- Benchmark fixture + truth extended (metrics, listing, robots-only listing, clean `/uploads`
+  look-alike); `docs/benchmarks.md` results history.
+### Fixed
+- **Browser discovery and JS routes dropped query strings**: an observed `/rest/products/search?q=a`
+  was stored as a bare path with no parameters, so parameter scanners (SQLi, XSS...) never tested
+  it. Parameters are now persisted (cache-busted static assets excluded). Regression test included.
+### Not fixed (honest)
+- DOM XSS needs JS execution; open redirect needs the `to` parameter to be observed (not linked
+  from the SPA); SQLi on Juice Shop needs browser discovery (Playwright extra). Not re-measured.
+
+## [0.21.2] - Type-checker robustness
+### Fixed
+- `mypy app` failed (14 errors) with the newest `beautifulsoup4` 4.15 / SQLAlchemy 2.1 typing
+  on a fresh install, which would have failed CI. HTML parser now narrows elements with
+  `isinstance(..., Tag)`; `list_scans_with_targets` unpacks rows explicitly.
+- Silenced the pytest-asyncio `asyncio_default_fixture_loop_scope` deprecation warning.
+
+## [0.21.1] - CI hygiene: lint, type-check and CI environment now green
+CI was already failing on v0.19.0 (84 ruff + 31 mypy findings). Verified in a fresh venv with
+only the CI extras installed: `ruff check .` clean, `mypy app` clean (96 files), 507 tests pass.
+
+### Changed
+- `pyproject.toml`: explicit `[tool.ruff.lint] select = ["E","F","I","UP","B"]` (ruff is unpinned
+  and its *default* rule set changed in newer releases, which silently broke CI); `E501` and
+  `UP042` ignored with reasons. mypy overrides for optional, lazily-imported dependencies;
+  `types-PyYAML` added to the `dev` extra.
+- CI installs `.[dev,dashboard]` (dashboard tests need FastAPI/Jinja2).
+
+### Fixed (found by the type checker)
+- `raise ... from None` inside `except` blocks (B904); unused variables removed.
+- HTML parser now normalises BeautifulSoup multi-valued attributes (`str | list`) in one helper.
+- SSRF/XXE OOB paths guard `oob_client is None` / missing parameter name instead of assuming.
+- `findings_to_persist` annotated with its real 4-tuple shape.
+
+## [0.21.0] - Benchmark harness, crawler fix, README rewrite
+### Added
+- `app/benchmark/` + `sentinel benchmark score` — scores a finished scan against a ground-truth
+  YAML: recall, precision, strict precision, per-class detection, misses with notes. CI gates:
+  `--min-recall`, `--max-false-positives`.
+- `benchmarks/fixtures/vulnapp.py` — stdlib-only intentionally vulnerable app (10 vulnerabilities,
+  6 correct `/safe/` twins); `benchmarks/truth/{fixture,juice-shop}.yaml`; `scripts/benchmark.sh`.
+- CI `benchmark` job (localhost fixture only, recall >= 0.9). `docs/benchmarks.md`.
+- README rewritten (it still said "Phase 0 — no scanning functionality exists yet").
+
+### Fixed
+- **Crawler dropped query parameters of non-HTML responses**, so endpoints like
+  `/download?file=x` (text/plain, JSON, binary) never reached parameter-level scanners.
+  Found by the fixture benchmark (path traversal was the single miss, 9/10 -> 10/10).
+- `findings_to_persist` type annotation in `scan test` matched its real 4-tuple shape.
+
+### Known
+- CI lint step was already failing on v0.19.0 (84 ruff, 31 mypy findings); not addressed here.
+- Juice Shop numbers must be produced on a machine with Docker.
+- DVWA needs authenticated crawling (not implemented).
+
 ## [0.20.0] - Phase 9c: tech-version advisories + subdomain candidates; non-default port fix
 ### Fixed
 - **Non-default ports were dropped from stored hosts.** `httpx.URL(...).host`

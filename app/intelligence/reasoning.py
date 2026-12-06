@@ -44,7 +44,7 @@ _MAX_EVIDENCE_CHARS_PER_FINDING = 200
 _MAX_FINDINGS_IN_PROMPT = 60
 
 
-def build_scan_analysis_prompt(report: "ReportData") -> str:
+def build_scan_analysis_prompt(report: ReportData) -> str:
     """Converts a completed scan's structured ReportData into the plain-text
     form an LLM reads — literally "produce a text form of all output," per
     the design goal: every included finding's title, severity, confidence,
@@ -162,7 +162,7 @@ class SecurityReasoningEngine:
 
         return ClassificationOutcome(classification=result, source="ai")
 
-    async def analyze_scan_results(self, report: "ReportData") -> ScanAnalysisOutcome:
+    async def analyze_scan_results(self, report: ReportData) -> ScanAnalysisOutcome:
         """One AI call synthesizing a completed scan's findings into an
         executive summary, an overall verdict, and prioritized next steps —
         see build_scan_analysis_prompt's docstring and docs/ollama.md for why

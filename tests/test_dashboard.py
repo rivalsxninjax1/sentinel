@@ -10,8 +10,8 @@ from app.storage.repository import (
     AttackSurfaceRepository,
     FindingsRepository,
     IntelligenceRepository,
-    ScanRepository,
     ScannerCoverageRepository,
+    ScanRepository,
     TargetRepository,
 )
 from app.tools.models import NormalizedFinding
@@ -113,9 +113,8 @@ async def test_home_lists_scans(tmp_path):
 @pytest.mark.asyncio
 async def test_home_handles_no_scans(tmp_path):
     db_path = str(tmp_path / "empty.db")
-    from app.storage.db import get_engine as _ge, init_db as _init
 
-    engine = await _init_empty_db(db_path)
+    await _init_empty_db(db_path)
 
     app = create_dashboard_app(db_path)
     async with await _client(app) as client:

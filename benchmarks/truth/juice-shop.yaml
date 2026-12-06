@@ -1,0 +1,24 @@
+target: OWASP Juice Shop (bkimminich/juice-shop, unauthenticated surface)
+description: >
+  Ground truth for the parts of Juice Shop reachable WITHOUT logging in, written from
+  Juice Shop's published challenge list and observed behaviour — not from SENTINEL's
+  output. Several entries are known to be outside what a deterministic, non-JS-executing
+  scanner can find (DOM XSS, JSON-body SQLi); they stay in the denominator on purpose so
+  the recall figure is honest. Verify each entry against your Juice Shop version before
+  quoting numbers; challenge routes occasionally move between releases.
+expected:
+  - {id: ftp-directory,   vulnerability_class: information_exposure, path: /ftp,
+     note: "Directory listing with confidential files, referenced from robots.txt. v0.19-0.21 missed it (no directory-listing check); v0.22.0 adds one."}
+  - {id: metrics-exposed, vulnerability_class: information_exposure, path: /metrics,
+     note: "Prometheus metrics endpoint exposed without auth. v0.19-0.21 missed it; v0.22.0 adds a content-validated check."}
+  - {id: sqli-search,     vulnerability_class: sqli,                 path: /rest/products/search, parameter: q,
+     note: "Browser discovery finds the route and stores q (v0.22.2), but on current Juice Shop a quote payload returns a clean 200 with no error text, so the error-based detector cannot see it. Needs a non-error technique."}
+  - {id: open-redirect,   vulnerability_class: open_redirect,        path: /redirect, parameter: to,
+     note: "Allow-list bypass challenge; route is not linked from the SPA."}
+  - {id: dom-xss-search,  vulnerability_class: xss,                  path: "/",
+     note: "DOM-based XSS in the client-side search route. Out of design scope: SENTINEL tests server-side reflection and does not execute JS."}
+  - {id: cors-wildcard,   vulnerability_class: cors,                 path: /,
+     note: "Access-Control-Allow-Origin: * on every response."}
+  - {id: missing-csp,     vulnerability_class: security_headers,     path: /,
+     note: "No Content-Security-Policy header by default."}
+negatives: []

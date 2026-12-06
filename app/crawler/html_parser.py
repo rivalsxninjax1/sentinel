@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from urllib.parse import parse_qsl, urljoin, urlparse
 
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, Tag
 
 from app.crawler.models import DiscoveredForm, DiscoveredParameter, PageExtraction
 
@@ -20,7 +20,7 @@ def extract(base_url: str, status_code: int, html: str) -> PageExtraction:
 
     links = _extract_links(base_url, soup)
     forms = _extract_forms(base_url, soup)
-    query_parameters = _extract_query_parameters(base_url)
+    query_parameters = extract_query_parameters(base_url)
     script_urls, inline_scripts = _extract_scripts(base_url, soup)
 
     return PageExtraction(
@@ -37,7 +37,9 @@ def extract(base_url: str, status_code: int, html: str) -> PageExtraction:
 def _extract_links(base_url: str, soup: BeautifulSoup) -> list[str]:
     links: list[str] = []
     for tag in soup.find_all("a", href=True):
-        href = tag["href"].strip()
+        if not isinstance(tag, Tag):  # narrows bs4's wide element union for type checkers
+            continue
+        href = _attr_text(tag["href"]).strip()
         if not href or href.startswith(("javascript:", "mailto:", "tel:", "#")):
             continue
         links.append(urljoin(base_url, href))
@@ -47,15 +49,19 @@ def _extract_links(base_url: str, soup: BeautifulSoup) -> list[str]:
 def _extract_forms(base_url: str, soup: BeautifulSoup) -> list[DiscoveredForm]:
     forms: list[DiscoveredForm] = []
     for form_tag in soup.find_all("form"):
-        method = (form_tag.get("method") or "GET").strip().upper()
-        action = urljoin(base_url, (form_tag.get("action") or "").strip() or base_url)
+        if not isinstance(form_tag, Tag):
+            continue
+        method = (_attr_text(form_tag.get("method")) or "GET").strip().upper()
+        action = urljoin(base_url, _attr_text(form_tag.get("action")).strip() or base_url)
 
         parameters: list[DiscoveredParameter] = []
         for field_tag in form_tag.find_all(["input", "textarea", "select"]):
-            name = field_tag.get("name")
+            if not isinstance(field_tag, Tag):
+                continue
+            name = _attr_text(field_tag.get("name"))
             if not name:
                 continue
-            value = field_tag.get("value", "") or ""
+            value = _attr_text(field_tag.get("value"))
             parameters.append(
                 DiscoveredParameter(name=name, location="form", observed_value=value)
             )
@@ -64,7 +70,10 @@ def _extract_forms(base_url: str, soup: BeautifulSoup) -> list[DiscoveredForm]:
     return forms
 
 
-def _extract_query_parameters(url: str) -> list[DiscoveredParameter]:
+def extract_query_parameters(url: str) -> list[DiscoveredParameter]:
+    """Query-string parameters of `url`. Public because the crawler needs it for
+    non-HTML responses too (file downloads, JSON, plain text), where there is no
+    markup to parse but the parameters are still attack surface."""
     query = urlparse(url).query
     return [
         DiscoveredParameter(name=name, location="query", observed_value=value)
@@ -76,7 +85,9 @@ def _extract_scripts(base_url: str, soup: BeautifulSoup) -> tuple[list[str], lis
     script_urls: list[str] = []
     inline_scripts: list[str] = []
     for tag in soup.find_all("script"):
-        src = tag.get("src")
+        if not isinstance(tag, Tag):
+            continue
+        src = _attr_text(tag.get("src"))
         if src:
             script_urls.append(urljoin(base_url, src.strip()))
             continue
@@ -84,3 +95,13 @@ def _extract_scripts(base_url: str, soup: BeautifulSoup) -> tuple[list[str], lis
         if text and text.strip():
             inline_scripts.append(text)
     return script_urls, inline_scripts
+
+
+def _attr_text(value: object) -> str:
+    """BeautifulSoup attribute values are `str | list[str]` (multi-valued attributes like
+    `class`) or None; normalise to a plain string."""
+    if value is None:
+        return ""
+    if isinstance(value, list):
+        return " ".join(str(v) for v in value)
+    return str(value)

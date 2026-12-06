@@ -20,11 +20,16 @@ from __future__ import annotations
 import asyncio
 import sys
 from pathlib import Path
+from typing import Annotated, Any
 from urllib.parse import urljoin
 
 import httpx
 import typer
 
+from app.benchmark.render import render_markdown
+from app.benchmark.scoring import FindingView
+from app.benchmark.scoring import score as score_benchmark
+from app.benchmark.truth import TruthError, load_truth
 from app.config.settings import SentinelConfig
 from app.core.auth_context import AuthContextConfig, build_contexts
 from app.core.http_client import SentinelHTTPClient
@@ -32,6 +37,8 @@ from app.core.lifecycle import ScanLifecycle, ScanState
 from app.core.logging import configure_logging, get_logger
 from app.core.rate_limiter import RateLimiter
 from app.core.test_orchestrator import RaceConditionAllowlistEntry, TestOrchestrator
+from app.crawler.browser import BrowserDiscovery, BrowserEngine, BrowserUnavailable
+from app.crawler.crawler import Crawler
 from app.dashboard.quickscan import (
     DEFAULT_QUICKSCAN_CLASSIFY_MAX_ITEMS,
     STAGE_TIMEOUTS,
@@ -40,23 +47,20 @@ from app.dashboard.quickscan import (
     parse_target_input,
     run_scan_create,
 )
-from app.tools.process import default_process_runner
-from app.oob.client import OOBClient
-from app.oob.listener import OOBListener
-from app.crawler.browser import BrowserDiscovery, BrowserEngine, BrowserUnavailable
-from app.crawler.crawler import Crawler
 from app.discovery.subdomains import (
     SubdomainError,
     derive_roots,
     enumerate_subdomains,
     validate_domain,
 )
-from app.discovery.url_normalizer import host_key
-from app.intelligence.javascript import JSExtractionResult, extract_from_js
+from app.discovery.url_normalizer import host_key, is_static_asset, split_path_and_query
 from app.intelligence.advisories import advisories_to_findings
-from app.intelligence.secrets import SecretMatch, scan_js_for_secrets
+from app.intelligence.javascript import JSExtractionResult, extract_from_js
 from app.intelligence.reasoning import SecurityReasoningEngine
+from app.intelligence.secrets import SecretMatch, scan_js_for_secrets
 from app.llm.ollama_provider import OllamaProvider
+from app.oob.client import OOBClient
+from app.oob.listener import OOBListener
 from app.reporting.builder import ReportBuilder
 from app.reporting.models import AIAnalysisSummary
 from app.reporting.renderers import html_renderer, json_renderer, markdown_renderer
@@ -67,12 +71,13 @@ from app.storage.repository import (
     AttackSurfaceRepository,
     FindingsRepository,
     IntelligenceRepository,
-    ScanRepository,
     ScannerCoverageRepository,
+    ScanRepository,
     SubdomainRepository,
     TargetRepository,
 )
 from app.tools.models import NormalizedFinding
+from app.tools.process import default_process_runner
 from app.tools.registry import build_default_registry
 from app.verification.correlation import CorrelationEngine
 from app.verification.engine import VerificationEngine
@@ -84,6 +89,8 @@ app.add_typer(scan_app, name="scan")
 app.add_typer(tools_app, name="tools")
 oob_app = typer.Typer(help="Out-of-band callback listener commands.")
 app.add_typer(oob_app, name="oob")
+benchmark_app = typer.Typer(help="Score scans against known-vulnerable targets.")
+app.add_typer(benchmark_app, name="benchmark")
 
 logger = get_logger(__name__)
 
@@ -199,7 +206,7 @@ def scan_crawl(
                 lifecycle = ScanLifecycle(ScanState(scan_record.status))
             except ValueError:
                 typer.echo(f"Scan {scan_id} is in a terminal or unknown state: {scan_record.status}", err=True)
-                raise typer.Exit(code=1)
+                raise typer.Exit(code=1) from None
 
             if lifecycle.state != ScanState.SCOPE_VALIDATED:
                 typer.echo(
@@ -228,7 +235,7 @@ def scan_crawl(
                     scan_id, lifecycle.state.value, stopped_reason=lifecycle.stopped_reason
                 )
             typer.echo(f"Crawl failed, scan stopped: {exc}", err=True)
-            raise typer.Exit(code=1)
+            raise typer.Exit(code=1) from None
 
         async with session_scope(session_factory) as session:
             scans = ScanRepository(session)
@@ -236,7 +243,9 @@ def scan_crawl(
             attack_surface = AttackSurfaceRepository(session)
 
             scan_record = await scans.get(scan_id)
+            assert scan_record is not None  # existence verified earlier in this command
             target = await targets.get(scan_record.target_id)
+            assert target is not None
 
             for page in summary.pages:
                 hostname = host_key(page.url)
@@ -403,9 +412,15 @@ def scan_discover_js(
                 host = await attack_surface.get_or_create_host(target_id, hostname, scan_id)
 
                 for route in result.routes:
-                    await attack_surface.get_or_create_endpoint(
-                        host.id, route, "GET", scan_id, source="javascript"
+                    # A route literal can carry a query string ("/rest/x?q="); store the
+                    # path as the endpoint and the query names as its parameters.
+                    route_path, route_params = split_path_and_query(route)
+                    route_endpoint = await attack_surface.get_or_create_endpoint(
+                        host.id, route_path, "GET", scan_id, source="javascript"
                     )
+                    if not is_static_asset(route_path):
+                        for name, value in route_params:
+                            await attack_surface.add_parameter(route_endpoint.id, name, "query", value)
                     js_routes_found += 1
                 for gql in result.graphql_endpoints:
                     await attack_surface.get_or_create_endpoint(
@@ -434,10 +449,17 @@ def scan_discover_js(
                 hostname = host_key(seed_url)
                 host = await attack_surface.get_or_create_host(target_id, hostname, scan_id)
                 for req_url in discovery.requests_in_scope:
-                    req_path = httpx.URL(req_url).path or "/"
-                    await attack_surface.get_or_create_endpoint(
+                    # Keep the observed query parameters. Storing only the path (as this
+                    # used to) meant an XHR like /rest/products/search?q=apple became an
+                    # endpoint with NO parameters, so parameter-level scanners never
+                    # tested it. Cache-busted static assets are excluded.
+                    req_path, req_params = split_path_and_query(req_url)
+                    req_endpoint = await attack_surface.get_or_create_endpoint(
                         host.id, req_path, "GET", scan_id, source="browser"
                     )
+                    if not is_static_asset(req_path):
+                        for name, value in req_params:
+                            await attack_surface.add_parameter(req_endpoint.id, name, "query", value)
 
             findings_repo = FindingsRepository(session)
             for source_url, secret_matches in secret_results:
@@ -754,7 +776,7 @@ def scan_test(
             race_condition_allowlist=race_condition_allowlist,
         )
 
-        findings_to_persist: list[tuple[str, str | None, object]] = []  # (endpoint_id, parameter_id, NormalizedFinding)
+        findings_to_persist: list[tuple[str | None, str | None, NormalizedFinding, Any]] = []  # (endpoint_id, parameter_id, NormalizedFinding, host_for_root)
         total_scanners_run = 0
         total_scanners_skipped = 0
         errors: list[str] = []
@@ -906,12 +928,6 @@ def scan_test(
         # ran is indistinguishable from a scanner that never ran at all,
         # purely from the findings table) — see OrchestrationResult's
         # docstring in app/core/test_orchestrator.py for the full rationale.
-        never_attempted = (
-            all_registered_scanner_names
-            - all_scanner_names_run
-            - all_scanner_names_skipped_mode
-            - all_scanner_names_errored
-        )
         typer.echo("\nScanner coverage for this scan:")
         for name in sorted(all_registered_scanner_names):
             # Checked in this order deliberately: a scanner that errored on
@@ -1299,7 +1315,7 @@ def scan_quickstart(
             target_name, hostname, seed_url = parse_target_input(target)
         except QuickScanError as exc:
             typer.echo(str(exc), err=True)
-            raise typer.Exit(code=1)
+            raise typer.Exit(code=1) from None
 
         typer.echo(f"Target: {seed_url}  (scope: {hostname})  mode: {mode}")
 
@@ -1315,7 +1331,7 @@ def scan_quickstart(
             )
         except QuickScanError as exc:
             typer.echo(str(exc), err=True)
-            raise typer.Exit(code=1)
+            raise typer.Exit(code=1) from None
 
         try:
             typer.echo("Creating scan...")
@@ -1413,7 +1429,7 @@ def scan_subdomains(
         )
     except SubdomainError as exc:
         typer.echo(str(exc), err=True)
-        raise typer.Exit(code=1)
+        raise typer.Exit(code=1) from None
     if not roots:
         typer.echo("No enumerable domain in target.scope.allow; pass --domain.", err=True)
         raise typer.Exit(code=1)
@@ -1471,7 +1487,7 @@ def scan_subdomains(
 @scan_app.command("subdomains-review")
 def scan_subdomains_review(
     scan_id: str,
-    hosts: list[str] = typer.Argument(..., help="Candidate hostname(s) to mark."),
+    hosts: Annotated[list[str], typer.Argument(help="Candidate hostname(s) to mark.")],
     config: str = typer.Option(..., "--config", "-c"),
     approve: bool = typer.Option(True, "--approve/--reject"),
 ) -> None:
@@ -1558,7 +1574,7 @@ def dashboard(
         dashboard_app = create_dashboard_app(cfg.storage_path)
     except DashboardUnavailable as exc:
         typer.echo(str(exc), err=True)
-        raise typer.Exit(code=1)
+        raise typer.Exit(code=1) from None
 
     if host not in ("127.0.0.1", "localhost"):
         typer.echo(
@@ -1571,6 +1587,78 @@ def dashboard(
 
     typer.echo(f"SENTINEL dashboard running at http://{host}:{port}")
     uvicorn.run(dashboard_app, host=host, port=port, log_level="warning")
+
+
+@benchmark_app.command("score")
+def benchmark_score(
+    scan_id: str,
+    truth: str = typer.Option(..., "--truth", help="Ground-truth YAML (see benchmarks/truth/)."),
+    storage_path: str = typer.Option("sentinel.db", "--storage-path", help="SQLite DB the scan used."),
+    json_out: str = typer.Option("", "--json", help="Also write the full result as JSON."),
+    markdown_out: str = typer.Option("", "--markdown", help="Also write the table as Markdown."),
+    min_recall: float = typer.Option(0.0, "--min-recall", help="Exit 1 if recall is below this (0-1). For CI."),
+    max_false_positives: int = typer.Option(-1, "--max-false-positives", help="Exit 1 if more FPs than this. -1 = no limit."),
+) -> None:
+    """Score a finished scan against a ground-truth file: recall, precision, per-class
+    detection, and exactly which known vulnerabilities were missed.
+
+    Run the scan first (e.g. `scan quickstart URL --mode active`), then pass its scan
+    ID here. Reads findings only; changes nothing."""
+    try:
+        ground_truth = load_truth(truth)
+    except TruthError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=2) from None
+
+    async def _load() -> list[FindingView] | None:
+        engine = get_engine(storage_path)
+        await init_db(engine)
+        factory = make_session_factory(engine)
+        try:
+            async with session_scope(factory) as session:
+                if await ScanRepository(session).get(scan_id) is None:
+                    return None
+                rows = await FindingsRepository(session).list_findings_for_scan(scan_id)
+                return [
+                    FindingView(
+                        vulnerability_class=r.vulnerability_class,
+                        matched_endpoint=r.matched_endpoint,
+                        severity=r.severity,
+                        title=r.title,
+                        verification_status=r.verification_status,
+                    )
+                    for r in rows
+                ]
+        finally:
+            await engine.dispose()
+
+    views = asyncio.run(_load())
+    if views is None:
+        typer.echo(f"No such scan in {storage_path}: {scan_id}", err=True)
+        raise typer.Exit(code=2)
+
+    result = score_benchmark(ground_truth, views)
+    markdown = render_markdown(result)
+    typer.echo(markdown)
+    if markdown_out:
+        Path(markdown_out).write_text(markdown)
+    if json_out:
+        import json as _json
+
+        Path(json_out).write_text(_json.dumps(result.to_dict(), indent=2))
+
+    failed = False
+    if result.recall < min_recall:
+        typer.echo(f"FAIL: recall {result.recall:.2f} < required {min_recall:.2f}", err=True)
+        failed = True
+    if max_false_positives >= 0 and len(result.false_positives) > max_false_positives:
+        typer.echo(
+            f"FAIL: {len(result.false_positives)} false positive(s) > allowed {max_false_positives}",
+            err=True,
+        )
+        failed = True
+    if failed:
+        raise typer.Exit(code=1)
 
 
 @oob_app.command("listen")

@@ -14,7 +14,8 @@ runner = CliRunner()
 def _row(output: str, host: str) -> str:
     """The table row for `host` (not the 'root: N candidate(s)' summary line)."""
     return next(
-        l for l in output.splitlines() if l.strip().startswith(host + " ") and ":" not in l.split()[0]
+        row for row in output.splitlines()
+        if row.strip().startswith(host + " ") and ":" not in row.split()[0]
     )
 
 

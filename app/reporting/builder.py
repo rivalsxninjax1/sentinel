@@ -16,11 +16,16 @@ from datetime import UTC, datetime
 
 from app.reporting.disposition import approximate_cvss, disposition
 from app.reporting.knowledge_base import get_knowledge
-from app.reporting.models import CorrelationSummary, ReportData, ReportFinding, ScannerCoverageSummary
+from app.reporting.models import (
+    CorrelationSummary,
+    ReportData,
+    ReportFinding,
+    ScannerCoverageSummary,
+)
 from app.storage.repository import (
     FindingsRepository,
-    ScanRepository,
     ScannerCoverageRepository,
+    ScanRepository,
     TargetRepository,
 )
 

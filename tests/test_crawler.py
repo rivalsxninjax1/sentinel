@@ -97,3 +97,35 @@ async def test_respects_max_depth():
 
     # depth 0 means only the seed page itself is fetched, no links followed
     assert summary.visited_count == 1
+
+
+@pytest.mark.asyncio
+async def test_query_params_recorded_for_non_html_responses():
+    """Regression: /download?file=x returning text/plain or JSON used to lose its
+    query parameters, so parameter-level scanners (path traversal, SQLi...) never
+    saw it."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if url == "https://app.example.com/":
+            return httpx.Response(
+                200,
+                headers={"Content-Type": "text/html"},
+                content=b'<a href="/download?file=a.txt&mode=raw">dl</a><a href="/api?id=7">api</a>',
+            )
+        if url.startswith("https://app.example.com/download"):
+            return httpx.Response(200, headers={"Content-Type": "text/plain"}, content=b"hello")
+        if url.startswith("https://app.example.com/api"):
+            return httpx.Response(200, headers={"Content-Type": "application/json"}, content=b"{}")
+        return httpx.Response(404, headers={"Content-Type": "text/html"}, content=b"nf")
+
+    scope = ScopeEngine(allow=["app.example.com"])
+    rate_limiter = RateLimiter(requests_per_second=1000, concurrency=5, max_requests=1000)
+    async with SentinelHTTPClient(
+        scope=scope, rate_limiter=rate_limiter, transport=httpx.MockTransport(handler)
+    ) as client:
+        summary = await Crawler(http_client=client, max_depth=2).crawl(["https://app.example.com/"])
+
+    by_path = {p.url.split("example.com")[1].split("?")[0]: p for p in summary.pages}
+    assert {q.name for q in by_path["/download"].query_parameters} == {"file", "mode"}
+    assert {q.name for q in by_path["/api"].query_parameters} == {"id"}

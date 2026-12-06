@@ -57,7 +57,7 @@ async def parse_http_request(
     crash the listener."""
     try:
         request_line = await asyncio.wait_for(reader.readline(), timeout=_HEADER_READ_TIMEOUT)
-    except asyncio.TimeoutError:
+    except TimeoutError:
         return None
     if not request_line:
         return None
@@ -73,7 +73,7 @@ async def parse_http_request(
     while True:
         try:
             header_line = await asyncio.wait_for(reader.readline(), timeout=_HEADER_READ_TIMEOUT)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             break
         if not header_line:
             break
@@ -93,7 +93,7 @@ async def parse_http_request(
         try:
             length = min(int(content_length), _MAX_BODY_BYTES)
             body = await asyncio.wait_for(reader.readexactly(length), timeout=_HEADER_READ_TIMEOUT)
-        except (ValueError, asyncio.TimeoutError, asyncio.IncompleteReadError):
+        except (TimeoutError, ValueError, asyncio.IncompleteReadError):
             pass
 
     return method, path, headers, body

@@ -1,0 +1,87 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index bb0b85e..e623351 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -3,6 +3,10 @@
+ All notable changes to this project are documented here.
+ Format loosely follows Keep a Changelog; versions are pre-1.0 during phased development.
+ 
++## [0.22.3] - Docs
++### Changed
++- README, benchmark history and Juice Shop truth notes updated with the measured 57% (4/7) and the reason for each remaining miss.
++
+ ## [0.22.2] - Browser discovery on pages that never go network-idle
+ ### Fixed
+ - `BrowserEngine.discover` waited for `networkidle`; apps holding a long-poll/websocket open
+diff --git a/README.md b/README.md
+index a5e972b..675b3db 100644
+--- a/README.md
++++ b/README.md
+@@ -52,11 +52,14 @@ limitations.
+ | Target | Known vulns | Detected | Recall | False positives |
+ | --- | --- | --- | --- | --- |
+ | Bundled fixture (`benchmarks/fixtures/vulnapp.py`), v0.22.0 | 13 | 13 | 100% | 0 |
+-| OWASP Juice Shop (unauthenticated surface), v0.21.1 | 7 | 2 | 29% | 0 |
+-
+-The 29% is the first real measurement (v0.21.1); it exposed three gaps (no directory-listing check, no
+-metrics-endpoint check, and browser-observed query parameters being dropped), fixed in v0.22.0 and
+-not yet re-measured on Juice Shop. History: `docs/benchmarks.md`.
++| OWASP Juice Shop (unauthenticated surface), v0.22.2 | 7 | 4 | 57% | 0 |
++
++Juice Shop went from 29% (v0.21.1) to 57% after fixing gaps the first run exposed: no
++directory-listing check, no metrics-endpoint check, browser-observed query parameters being dropped,
++and browser discovery losing everything on pages that never go network-idle. The three remaining misses
++are documented: DOM XSS (needs a JS engine), open redirect (route is never linked), and SQL injection
++(the search API returns a clean 200 for a quote payload, so SENTINEL's error-based detector sees
++nothing). Needs the browser extra to reach the search API. History: `docs/benchmarks.md`.
+ 
+ The fixture is a regression suite I wrote, so 100% there means "nothing regressed", not "finds
+ everything". Juice Shop is the harder test: several of its issues (DOM XSS, JSON-body SQLi) are
+diff --git a/benchmarks/truth/juice-shop.yaml b/benchmarks/truth/juice-shop.yaml
+index ece6b5d..3e7d51b 100644
+--- a/benchmarks/truth/juice-shop.yaml
++++ b/benchmarks/truth/juice-shop.yaml
+@@ -12,7 +12,7 @@ expected:
+   - {id: metrics-exposed, vulnerability_class: information_exposure, path: /metrics,
+      note: "Prometheus metrics endpoint exposed without auth. v0.19-0.21 missed it; v0.22.0 adds a content-validated check."}
+   - {id: sqli-search,     vulnerability_class: sqli,                 path: /rest/products/search, parameter: q,
+-     note: "Reachable only if JS/route discovery finds the API route; the SPA does not link to it."}
++     note: "Browser discovery finds the route and stores q (v0.22.2), but on current Juice Shop a quote payload returns a clean 200 with no error text, so the error-based detector cannot see it. Needs a non-error technique."}
+   - {id: open-redirect,   vulnerability_class: open_redirect,        path: /redirect, parameter: to,
+      note: "Allow-list bypass challenge; route is not linked from the SPA."}
+   - {id: dom-xss-search,  vulnerability_class: xss,                  path: "/",
+diff --git a/docs/benchmarks.md b/docs/benchmarks.md
+index bbb9729..4da54a6 100644
+--- a/docs/benchmarks.md
++++ b/docs/benchmarks.md
+@@ -50,6 +50,7 @@ path traversal. Fixed in v0.21.0 with a regression test.
+ | Date | SENTINEL | Target | Recall | FP | Notes |
+ | --- | --- | --- | --- | --- | --- |
+ | 2026-12-06 | 0.21.1 | Juice Shop | 29% (2/7) | 0 | Found: CORS wildcard, missing CSP. Missed: `/ftp` listing, `/metrics`, SQLi search API, open redirect, DOM XSS |
++| 2026-12-06 | 0.22.2 | Juice Shop | 57% (4/7) | 0 | Found: CORS, CSP, `/ftp`, `/metrics`. Missed: SQLi (API returns 200 with no error text; detector is error-based only), open redirect (route not linked), DOM XSS (out of scope). One unlisted info finding (`sid` at `/socket.io/`) |
+ | 2026-12-06 | 0.22.0 | fixture | 100% (13/13) | 0 | Fixture extended with metrics/listing/robots cases |
+ 
+ What v0.22.0 changed in response to the Juice Shop run (re-measure before quoting a new number):
+@@ -57,6 +58,10 @@ What v0.22.0 changed in response to the Juice Shop run (re-measure before quotin
+ - content-validated exposure checks (Prometheus `/metrics`, actuator `/env`, `server-status`, `phpinfo`, `.git/config`, Swagger/OpenAPI);
+ - query parameters of requests seen by browser discovery (and of JS-literal routes) are now stored as parameters. Previously only the path was kept, so an XHR like `/rest/products/search?q=` could never reach the SQLi scanner. Needs the browser extra: `pip install -e ".[browser]" && playwright install chromium`.
+ 
++Measurement note: runs before v0.22.2 on the author's machine skipped the browser step because the
++`sentinel` on PATH was a global install without Playwright. Check the scan output says
++`Browser discovery: used` before trusting a Juice Shop number.
++
+ Caveat on method: these checks are generic (directory listing, metrics, robots.txt are standard
+ recon steps), but they were prioritised because this benchmark missed them. A single target cannot
+ establish generalisation; add more targets before claiming a headline rate.
+diff --git a/pyproject.toml b/pyproject.toml
+index 33726a4..efa04db 100644
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -1,6 +1,6 @@
+ [project]
+ name = "sentinel"
+-version = "0.22.2"
++version = "0.22.3"
+ description = "AI-assisted context-aware web application security testing and vulnerability verification platform (authorized use only)."
+ readme = "README.md"
+ requires-python = ">=3.11"

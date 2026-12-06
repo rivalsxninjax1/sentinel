@@ -56,3 +56,21 @@ async def test_no_finding_on_normal_response():
         findings = await scanner.scan(target, client)
 
     assert findings == []
+
+
+@pytest.mark.asyncio
+async def test_flags_node_sqlite_error_signature():
+    # Node/Sequelize apps (e.g. OWASP Juice Shop) return SQLITE_ERROR, not Python's
+    # sqlite3.OperationalError.
+    def handler(request):
+        return httpx.Response(
+            500,
+            content=b'{"error":{"message":"SQLITE_ERROR: near \\"\'\\": syntax error"}}',
+        )
+
+    async with _client(handler) as client:
+        scanner = SqliErrorBasedScanner()
+        target = ScanTarget(url="https://app.example.com/rest/search", parameter_name="q")
+        findings = await scanner.scan(target, client)
+
+    assert len(findings) == 1

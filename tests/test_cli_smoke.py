@@ -2,10 +2,10 @@
 temporary SQLite DB and confirm it lands in SCOPE_VALIDATED, and separately verify
 `scan classify` degrades gracefully to fallback when Ollama is unreachable."""
 
+import asyncio
 import textwrap
 from pathlib import Path
 
-import asyncio
 import pytest
 from typer.testing import CliRunner
 

@@ -1,4 +1,10 @@
-from app.discovery.url_normalizer import endpoint_key, normalize
+from app.discovery.url_normalizer import (
+    endpoint_key,
+    host_key,
+    is_static_asset,
+    normalize,
+    split_path_and_query,
+)
 
 
 def test_lowercases_scheme_and_host():
@@ -35,8 +41,6 @@ def test_endpoint_key_returns_host_and_path():
     assert endpoint_key("https://App.Example.com/foo/?a=1") == ("app.example.com", "/foo")
 
 
-from app.discovery.url_normalizer import host_key
-
 
 def test_host_key_keeps_non_default_port():
     assert host_key("http://localhost:8080/a/b") == "localhost:8080"
@@ -56,3 +60,21 @@ def test_host_key_non_default_port_for_wrong_scheme():
 
 def test_host_key_ipv6_literal():
     assert host_key("http://[::1]:3000/") == "[::1]:3000"
+
+
+
+def test_split_path_and_query():
+    assert split_path_and_query("http://h/rest/products/search?q=apple&x=") == (
+        "/rest/products/search",
+        [("q", "apple"), ("x", "")],
+    )
+    assert split_path_and_query("/a/b?k=v") == ("/a/b", [("k", "v")])
+    assert split_path_and_query("http://h") == ("/", [])
+
+
+def test_is_static_asset():
+    assert is_static_asset("/main.js")
+    assert is_static_asset("/assets/logo.PNG")
+    assert is_static_asset("/fonts/a.woff2")
+    assert not is_static_asset("/rest/products/search")
+    assert not is_static_asset("/api/v1.2/items")  # a dot in a directory is not an extension

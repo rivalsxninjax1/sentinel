@@ -15,9 +15,9 @@ import httpx
 
 from app.core.http_client import SentinelHTTPClient
 from app.core.logging import get_logger
-from app.crawler.html_parser import extract
+from app.crawler.html_parser import extract, extract_query_parameters
 from app.crawler.models import PageExtraction
-from app.discovery.url_normalizer import normalize, host_key
+from app.discovery.url_normalizer import host_key, normalize
 from app.intelligence.technology import TechnologyDetection, TechnologyFingerprinter
 from app.scope.engine import ScopeViolation
 
@@ -82,7 +82,14 @@ class Crawler:
 
             content_type = response.headers.get("content-type", "")
             if "html" not in content_type:
-                page = PageExtraction(url=url, status_code=response.status_code)
+                # Non-HTML (download/plain-text/JSON endpoints): nothing to parse, but the
+                # URL's own query parameters are still attack surface. Previously these
+                # were dropped, so e.g. /download?file=... was never traversal-tested.
+                page = PageExtraction(
+                    url=url,
+                    status_code=response.status_code,
+                    query_parameters=extract_query_parameters(url),
+                )
             else:
                 page = extract(url, response.status_code, response.text)
 

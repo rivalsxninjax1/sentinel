@@ -74,6 +74,8 @@ class XXEScanner(DeterministicScanner):
         self, target: ScanTarget, http_client: SentinelHTTPClient
     ) -> NormalizedFinding | None:
         oob = target.oob_client
+        if oob is None:
+            return None
         correlation_id = oob.generate_correlation_id()
         callback_url = oob.build_callback_url(correlation_id)
         payload = _oob_payload(callback_url)

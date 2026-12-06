@@ -18,8 +18,8 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 
 from app.core.auth_context import AuthenticationContext
-from app.oob.client import OOBClient
 from app.core.http_client import SentinelHTTPClient
+from app.oob.client import OOBClient
 from app.tools.models import NormalizedFinding
 
 _MODE_ORDER = {"passive": 0, "safe": 1, "active": 2}

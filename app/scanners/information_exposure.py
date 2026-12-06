@@ -27,7 +27,9 @@ soft-404 filter is better than losing the scan.
 
 from __future__ import annotations
 
+import re
 import uuid
+from collections.abc import Callable
 
 import httpx
 
@@ -51,6 +53,41 @@ _SENSITIVE_PATHS = [
 
 # Paths whose presence is normal/expected and should never be flagged even if found.
 _BENIGN_PATHS = {".well-known/security.txt"}
+
+
+def _has(*needles: str) -> Callable[[str], bool]:
+    """Body must contain ALL needles (case-insensitive)."""
+    lowered = [n.lower() for n in needles]
+    return lambda body: all(n in body.lower() for n in lowered)
+
+
+# Content-validated checks (added after benchmarking against OWASP Juice Shop showed an
+# exposed Prometheus /metrics endpoint going unnoticed). Unlike _SENSITIVE_PATHS, a hit
+# here requires a signature in the BODY, so a catch-all/soft-404 page can never match and
+# confidence can be "high". (path, body signature, title, severity)
+_SIGNATURE_CHECKS: list[tuple[str, Callable[[str], bool], str, str]] = [
+    ("metrics", _has("# HELP ", "# TYPE "), "Prometheus metrics endpoint exposed", "medium"),
+    ("actuator/prometheus", _has("# HELP ", "# TYPE "), "Prometheus metrics endpoint exposed", "medium"),
+    ("actuator/env", _has("propertySources"), "Spring Boot actuator /env exposed", "high"),
+    ("server-status", _has("Apache Server Status"), "Apache server-status page exposed", "medium"),
+    ("phpinfo.php", _has("phpinfo()", "PHP Version"), "phpinfo() page exposed", "medium"),
+    (".git/config", _has("[core]", "repositoryformatversion"), "Git repository config exposed", "high"),
+    ("swagger.json", _has('"swagger"'), "API specification (Swagger) publicly readable", "low"),
+    ("openapi.json", _has('"openapi"'), "API specification (OpenAPI) publicly readable", "low"),
+    ("v2/api-docs", _has('"swagger"'), "API specification (Swagger) publicly readable", "low"),
+]
+
+# Directory listing: a listing is only reported when the page body says so, never on
+# status code alone. Covers Apache/nginx autoindex, Node serve-index, Python http.server.
+_LISTING_SIGNATURES = re.compile(
+    r"<title>\s*index of /|<h1>\s*index of /|listing directory /|directory listing for /",
+    re.IGNORECASE,
+)
+_LISTING_DIRS = [
+    "ftp", "backup", "backups", "uploads", "files", "logs", "tmp", "old", "data", "dump",
+    "db", "private", "internal", "admin/files",
+]
+_MAX_ROBOTS_PATHS = 15
 
 
 class InformationExposureScanner(DeterministicScanner):
@@ -107,4 +144,95 @@ class InformationExposureScanner(DeterministicScanner):
                     )
                 )
 
+        findings.extend(await self._signature_checks(root, http_client))
+        findings.extend(await self._directory_listings(root, http_client))
         return findings
+
+    async def _signature_checks(
+        self, root: str, http_client: SentinelHTTPClient
+    ) -> list[NormalizedFinding]:
+        found: list[NormalizedFinding] = []
+        for path, matches, title, severity in _SIGNATURE_CHECKS:
+            url = f"{root}/{path}"
+            try:
+                response = await http_client.get(url)
+            except (httpx.HTTPError, ScopeViolation):
+                continue
+            if response.status_code != 200 or not matches(response.text):
+                continue
+            found.append(
+                NormalizedFinding(
+                    tool_name=self.name,
+                    tool_version=None,
+                    title=f"{title}: /{path}",
+                    severity=severity,
+                    matched_endpoint=url,
+                    raw_output=f"status=200, length={len(response.content)}, body signature matched",
+                    metadata={
+                        "path": path,
+                        "vulnerability_class": self.vulnerability_class,
+                        "confidence": "high",  # body signature, not just a status code
+                        "check": "content_signature",
+                    },
+                )
+            )
+        return found
+
+    async def _robots_disallowed_paths(
+        self, root: str, http_client: SentinelHTTPClient
+    ) -> list[str]:
+        """Plain-path Disallow entries from robots.txt. Operators often list exactly the
+        directories they did not mean to be browsable; reading robots.txt is what any
+        crawler does. Wildcards/query strings are skipped; capped to stay bounded."""
+        try:
+            response = await http_client.get(f"{root}/robots.txt")
+        except (httpx.HTTPError, ScopeViolation):
+            return []
+        if response.status_code != 200 or "html" in response.headers.get("content-type", ""):
+            return []
+        paths: list[str] = []
+        for line in response.text.splitlines():
+            match = re.match(r"\s*disallow:\s*(/[A-Za-z0-9._~/-]*)\s*$", line, re.IGNORECASE)
+            if not match:
+                continue
+            path = match.group(1).strip("/")
+            if path and path not in paths:
+                paths.append(path)
+            if len(paths) >= _MAX_ROBOTS_PATHS:
+                break
+        return paths
+
+    async def _directory_listings(
+        self, root: str, http_client: SentinelHTTPClient
+    ) -> list[NormalizedFinding]:
+        candidates = list(_LISTING_DIRS)
+        for path in await self._robots_disallowed_paths(root, http_client):
+            if path not in candidates:
+                candidates.append(path)
+
+        found: list[NormalizedFinding] = []
+        for path in candidates:
+            url = f"{root}/{path}"
+            try:
+                response = await http_client.get(url)
+            except (httpx.HTTPError, ScopeViolation):
+                continue
+            if response.status_code != 200 or not _LISTING_SIGNATURES.search(response.text):
+                continue
+            found.append(
+                NormalizedFinding(
+                    tool_name=self.name,
+                    tool_version=None,
+                    title=f"Directory listing enabled: /{path}",
+                    severity="medium",
+                    matched_endpoint=url,
+                    raw_output=f"status=200, length={len(response.content)}, listing signature matched",
+                    metadata={
+                        "path": path,
+                        "vulnerability_class": self.vulnerability_class,
+                        "confidence": "high",
+                        "check": "directory_listing",
+                    },
+                )
+            )
+        return found

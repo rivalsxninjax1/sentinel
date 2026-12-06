@@ -1,0 +1,70 @@
+{
+  "target": "OWASP Juice Shop (bkimminich/juice-shop, unauthenticated surface)",
+  "description": "Ground truth for the parts of Juice Shop reachable WITHOUT logging in, written from Juice Shop's published challenge list and observed behaviour \u2014 not from SENTINEL's output. Several entries are known to be outside what a deterministic, non-JS-executing scanner can find (DOM XSS, JSON-body SQLi); they stay in the denominator on purpose so the recall figure is honest. Verify each entry against your Juice Shop version before quoting numbers; challenge routes occasionally move between releases.\n",
+  "expected_total": 7,
+  "true_positives": [
+    "ftp-directory",
+    "metrics-exposed",
+    "cors-wildcard",
+    "missing-csp"
+  ],
+  "false_negatives": [
+    {
+      "id": "sqli-search",
+      "vulnerability_class": "sqli",
+      "path": "/rest/products/search",
+      "note": "Reachable only if JS/route discovery finds the API route; the SPA does not link to it."
+    },
+    {
+      "id": "open-redirect",
+      "vulnerability_class": "open_redirect",
+      "path": "/redirect",
+      "note": "Allow-list bypass challenge; route is not linked from the SPA."
+    },
+    {
+      "id": "dom-xss-search",
+      "vulnerability_class": "xss",
+      "path": "/",
+      "note": "DOM-based XSS in the client-side search route. Out of design scope: SENTINEL tests server-side reflection and does not execute JS."
+    }
+  ],
+  "false_positives": [],
+  "unlisted": [
+    {
+      "vulnerability_class": "idor_bola",
+      "path": "/socket.io/",
+      "severity": "info",
+      "title": "Object-identifier-shaped parameter 'sid' \u2014 IDOR/BOLA candidate (requires multi-identity testing, not yet automated)"
+    }
+  ],
+  "matched_findings": 6,
+  "by_class": {
+    "information_exposure": {
+      "expected": 2,
+      "detected": 2
+    },
+    "sqli": {
+      "expected": 1,
+      "detected": 0
+    },
+    "open_redirect": {
+      "expected": 1,
+      "detected": 0
+    },
+    "xss": {
+      "expected": 1,
+      "detected": 0
+    },
+    "cors": {
+      "expected": 1,
+      "detected": 1
+    },
+    "security_headers": {
+      "expected": 1,
+      "detected": 1
+    }
+  },
+  "recall": 0.5714285714285714,
+  "precision": 1.0,
+  "strict_precision": 0.8571428571428571
+}

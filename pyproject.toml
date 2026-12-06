@@ -1,6 +1,6 @@
 [project]
 name = "sentinel"
-version = "0.20.0"
+version = "0.22.3"
 description = "AI-assisted context-aware web application security testing and vulnerability verification platform (authorized use only)."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -29,6 +29,7 @@ dev = [
     "pytest-asyncio",
     "mypy",
     "ruff",
+    "types-PyYAML",
 ]
 browser = [
     "playwright>=1.40",
@@ -53,11 +54,28 @@ packages = ["app"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 python_classes = ["Test*Suite", "Test_*"]  # avoid pytest trying to collect app classes like TestOrchestrator
 
 [tool.ruff]
 line-length = 100
 
+[tool.ruff.lint]
+# Explicit rule selection so CI doesn't change behaviour whenever ruff's *default* rule
+# set changes between releases (ruff is unpinned in the dev extras).
+select = ["E", "F", "I", "UP", "B"]
+# Long lines are common in docstrings/test data here and no formatter enforces 100.
+ignore = [
+    "E501",
+    "UP042",  # (str, Enum) -> StrEnum changes str()/format() behaviour; not a lint-only change
+]
+
 [tool.mypy]
 python_version = "3.11"
 strict = false
+
+# Optional extras (not installed in the CI `dev` environment); each is imported lazily and
+# degrades gracefully when absent, so missing stubs here are expected.
+[[tool.mypy.overrides]]
+module = ["playwright.*", "websockets.*", "fastapi.*", "starlette.*", "uvicorn.*", "jinja2.*", "markupsafe.*"]
+ignore_missing_imports = true

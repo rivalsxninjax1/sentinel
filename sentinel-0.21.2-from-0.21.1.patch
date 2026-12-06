@@ -1,0 +1,100 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 210794e..99f2548 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -3,6 +3,13 @@
+ All notable changes to this project are documented here.
+ Format loosely follows Keep a Changelog; versions are pre-1.0 during phased development.
+ 
++## [0.21.2] - Type-checker robustness
++### Fixed
++- `mypy app` failed (14 errors) with the newest `beautifulsoup4` 4.15 / SQLAlchemy 2.1 typing
++  on a fresh install, which would have failed CI. HTML parser now narrows elements with
++  `isinstance(..., Tag)`; `list_scans_with_targets` unpacks rows explicitly.
++- Silenced the pytest-asyncio `asyncio_default_fixture_loop_scope` deprecation warning.
++
+ ## [0.21.1] - CI hygiene: lint, type-check and CI environment now green
+ CI was already failing on v0.19.0 (84 ruff + 31 mypy findings). Verified in a fresh venv with
+ only the CI extras installed: `ruff check .` clean, `mypy app` clean (96 files), 507 tests pass.
+diff --git a/app/crawler/html_parser.py b/app/crawler/html_parser.py
+index 347a024..c075702 100644
+--- a/app/crawler/html_parser.py
++++ b/app/crawler/html_parser.py
+@@ -10,7 +10,7 @@ from __future__ import annotations
+ 
+ from urllib.parse import parse_qsl, urljoin, urlparse
+ 
+-from bs4 import BeautifulSoup
++from bs4 import BeautifulSoup, Tag
+ 
+ from app.crawler.models import DiscoveredForm, DiscoveredParameter, PageExtraction
+ 
+@@ -37,6 +37,8 @@ def extract(base_url: str, status_code: int, html: str) -> PageExtraction:
+ def _extract_links(base_url: str, soup: BeautifulSoup) -> list[str]:
+     links: list[str] = []
+     for tag in soup.find_all("a", href=True):
++        if not isinstance(tag, Tag):  # narrows bs4's wide element union for type checkers
++            continue
+         href = _attr_text(tag["href"]).strip()
+         if not href or href.startswith(("javascript:", "mailto:", "tel:", "#")):
+             continue
+@@ -47,11 +49,15 @@ def _extract_links(base_url: str, soup: BeautifulSoup) -> list[str]:
+ def _extract_forms(base_url: str, soup: BeautifulSoup) -> list[DiscoveredForm]:
+     forms: list[DiscoveredForm] = []
+     for form_tag in soup.find_all("form"):
++        if not isinstance(form_tag, Tag):
++            continue
+         method = (_attr_text(form_tag.get("method")) or "GET").strip().upper()
+         action = urljoin(base_url, _attr_text(form_tag.get("action")).strip() or base_url)
+ 
+         parameters: list[DiscoveredParameter] = []
+         for field_tag in form_tag.find_all(["input", "textarea", "select"]):
++            if not isinstance(field_tag, Tag):
++                continue
+             name = _attr_text(field_tag.get("name"))
+             if not name:
+                 continue
+@@ -79,6 +85,8 @@ def _extract_scripts(base_url: str, soup: BeautifulSoup) -> tuple[list[str], lis
+     script_urls: list[str] = []
+     inline_scripts: list[str] = []
+     for tag in soup.find_all("script"):
++        if not isinstance(tag, Tag):
++            continue
+         src = _attr_text(tag.get("src"))
+         if src:
+             script_urls.append(urljoin(base_url, src.strip()))
+diff --git a/app/storage/repository.py b/app/storage/repository.py
+index d61a7c5..838b980 100644
+--- a/app/storage/repository.py
++++ b/app/storage/repository.py
+@@ -86,7 +86,9 @@ class ScanRepository:
+         result = await self._session.execute(
+             select(Scan, Target).join(Target, Scan.target_id == Target.id).order_by(Scan.started_at.desc())
+         )
+-        return list(result.all())
++        # Row is a tuple subclass; unpack explicitly so the return type is exact under
++        # any SQLAlchemy typing (2.1's Row[tuple[...]] is not an Iterable[tuple[...]]).
++        return [(scan, target) for scan, target in result.all()]
+ 
+ 
+ class AttackSurfaceRepository:
+diff --git a/pyproject.toml b/pyproject.toml
+index a325701..310f117 100644
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -1,6 +1,6 @@
+ [project]
+ name = "sentinel"
+-version = "0.21.1"
++version = "0.21.2"
+ description = "AI-assisted context-aware web application security testing and vulnerability verification platform (authorized use only)."
+ readme = "README.md"
+ requires-python = ">=3.11"
+@@ -54,6 +54,7 @@ packages = ["app"]
+ [tool.pytest.ini_options]
+ testpaths = ["tests"]
+ asyncio_mode = "auto"
++asyncio_default_fixture_loop_scope = "function"
+ python_classes = ["Test*Suite", "Test_*"]  # avoid pytest trying to collect app classes like TestOrchestrator
+ 
+ [tool.ruff]

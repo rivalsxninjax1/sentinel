@@ -63,6 +63,8 @@ class SSRFScanner(DeterministicScanner):
         self, target: ScanTarget, http_client: SentinelHTTPClient
     ) -> NormalizedFinding | None:
         oob = target.oob_client
+        if oob is None or not target.parameter_name:
+            return None
         correlation_id = oob.generate_correlation_id()
         callback_url = oob.build_callback_url(correlation_id)
         test_url = inject_query_param(target.url, target.parameter_name, callback_url)
@@ -104,6 +106,8 @@ class SSRFScanner(DeterministicScanner):
     async def _try_reflection_based(
         self, target: ScanTarget, http_client: SentinelHTTPClient
     ) -> list[NormalizedFinding]:
+        if not target.parameter_name:
+            return []
         for payload, signatures in _SSRF_PROBES:
             test_url = inject_query_param(target.url, target.parameter_name, payload)
             try:

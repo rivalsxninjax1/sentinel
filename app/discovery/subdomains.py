@@ -128,7 +128,7 @@ async def default_resolver(hostname: str) -> list[str]:
         infos = await loop.getaddrinfo(hostname, None, type=socket.SOCK_STREAM)
     except (socket.gaierror, UnicodeError, OSError):
         return []
-    return sorted({info[4][0] for info in infos})
+    return sorted({str(info[4][0]) for info in infos})
 
 
 async def collect_crtsh(

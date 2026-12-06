@@ -284,6 +284,13 @@ when it does fire, since a genuine race condition on a money/inventory/vote-
 shaped endpoint is a serious business-logic bug regardless of the low
 detection confidence. Requires ACTIVE mode.
 
+## Information exposure checks (expanded in v0.22.0)
+
+`information_exposure` now has three layers, all GET-only and bounded:
+1. fixed sensitive files (`.env`, `.git/HEAD`, backups) — status/length heuristic, confidence `low`, with the soft-404 baseline;
+2. **content-validated** endpoints — Prometheus `/metrics`, `actuator/env`, `server-status`, `phpinfo.php`, `.git/config`, Swagger/OpenAPI — reported only when the body contains the expected signature (confidence `high`), so a catch-all page cannot trigger them;
+3. **directory listings** — ~14 common directory names plus up to 15 plain paths from `robots.txt` `Disallow`, reported only when the body carries an autoindex signature (Apache/nginx "Index of /", Node serve-index "listing directory /", Python "Directory listing for /").
+
 ## Technology-version advisories (Phase 9c)
 
 `scan test` evaluates the technologies the crawl already fingerprinted

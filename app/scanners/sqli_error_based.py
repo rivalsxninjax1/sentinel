@@ -25,6 +25,8 @@ _SQL_ERROR_SIGNATURES = [
     "unclosed quotation mark",
     "quoted string not properly terminated",
     "sqlite3.operationalerror",
+    "sqlite_error",  # Node/Sequelize, e.g. SQLITE_ERROR: near \"'\": syntax error
+    "sqlite3::sqlexception",
     "pg_query():",
     "ora-01756",
     "microsoft ole db provider for odbc drivers",

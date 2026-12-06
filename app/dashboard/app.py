@@ -28,6 +28,7 @@ phase (see docs/dashboard.md).
 
 from __future__ import annotations
 
+from app.core.lifecycle import ScanState
 from app.dashboard import progress_store, templates
 from app.dashboard.quickscan import (
     QuickScanError,
@@ -36,7 +37,6 @@ from app.dashboard.quickscan import (
     run_remaining_pipeline,
     run_scan_create,
 )
-from app.core.lifecycle import ScanState
 from app.reporting.builder import ReportBuilder
 from app.reporting.renderers import html_renderer
 from app.storage.db import get_engine, init_db, make_session_factory, session_scope
@@ -44,8 +44,8 @@ from app.storage.repository import (
     AttackSurfaceRepository,
     FindingsRepository,
     IntelligenceRepository,
-    ScanRepository,
     ScannerCoverageRepository,
+    ScanRepository,
     TargetRepository,
 )
 
@@ -55,13 +55,13 @@ try:
 
     _FASTAPI_AVAILABLE = True
 except Exception as exc:  # pragma: no cover - exercised only when fastapi is absent
-    FastAPI = None  # type: ignore[assignment]
-    HTTPException = None  # type: ignore[assignment]
-    HTMLResponse = None  # type: ignore[assignment]
-    JSONResponse = None  # type: ignore[assignment]
-    RedirectResponse = None  # type: ignore[assignment]
-    BackgroundTasks = None  # type: ignore[assignment]
-    Form = None  # type: ignore[assignment]
+    FastAPI = None  # type: ignore[assignment,misc]
+    HTTPException = None  # type: ignore[assignment,misc]
+    HTMLResponse = None  # type: ignore[assignment,misc]
+    JSONResponse = None  # type: ignore[assignment,misc]
+    RedirectResponse = None  # type: ignore[assignment,misc]
+    BackgroundTasks = None  # type: ignore[assignment,misc]
+    Form = None  # type: ignore[assignment,misc]
     _FASTAPI_AVAILABLE = False
     _FASTAPI_IMPORT_ERROR: Exception | None = exc
 else:

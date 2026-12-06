@@ -63,3 +63,25 @@ def host_key(url: str) -> str:
     if port is not None and _DEFAULT_PORTS.get(parsed.scheme.lower()) == port:
         port = None
     return hostname if port is None else f"{hostname}:{port}"
+
+
+_STATIC_EXTENSIONS = frozenset(
+    {
+        ".js", ".mjs", ".css", ".map", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg",
+        ".ico", ".woff", ".woff2", ".ttf", ".eot", ".otf", ".mp4", ".webm", ".mp3",
+    }
+)
+
+
+def is_static_asset(path: str) -> bool:
+    """True for cache-busted static files (`/main.js?v=123`). Their query strings are
+    build hashes, not attack surface, so they must not become tested parameters."""
+    last = path.rsplit("/", 1)[-1].lower()
+    return "." in last and "." + last.rsplit(".", 1)[-1] in _STATIC_EXTENSIONS
+
+
+def split_path_and_query(url_or_path: str) -> tuple[str, list[tuple[str, str]]]:
+    """('/rest/products/search?q=a&x=' -> ('/rest/products/search', [('q','a'),('x','')])).
+    Works on absolute URLs and bare paths; returns '/' for an empty path."""
+    parsed = urlparse(url_or_path)
+    return parsed.path or "/", parse_qsl(parsed.query, keep_blank_values=True)

@@ -21,6 +21,7 @@ and tested before the next one starts. No phase jumps ahead into later functiona
 | 9 | Verification & Correlation | ✅ |
 | 10 | Reporting | ✅ |
 | 11 | Dashboard | ✅ |
+| — | Benchmark harness — ground-truth scoring, vulnerable fixture, CI recall gate (`app/benchmark/`) | ✅ v0.21.0 |
 | 12 | Research / Advanced Intelligence | ⏳ next |
 
 ## Post-roadmap work (after Phase 12 was set as "next")

@@ -5,8 +5,8 @@ from app.storage.db import get_engine, init_db, make_session_factory, session_sc
 from app.storage.repository import (
     AttackSurfaceRepository,
     FindingsRepository,
-    ScanRepository,
     ScannerCoverageRepository,
+    ScanRepository,
     TargetRepository,
 )
 from app.tools.models import NormalizedFinding

@@ -39,6 +39,10 @@ except Exception as exc:  # pragma: no cover - exercised only when playwright is
     _PLAYWRIGHT_IMPORT_ERROR = exc
 
 
+_IDLE_WAIT_MS = 5_000
+_SETTLE_MS = 2_000
+
+
 @dataclass
 class BrowserDiscovery:
     url: str
@@ -87,7 +91,22 @@ class BrowserEngine:
                         discovery.requests_out_of_scope_count += 1
 
                 page.on("request", _on_request)
-                await page.goto(url, timeout=timeout_ms, wait_until="networkidle")
+                # Wait for "load", NOT "networkidle". Apps that keep a long-poll or
+                # websocket open (socket.io on Juice Shop) never go network-idle, so
+                # waiting for it timed out and the exception discarded every request
+                # already observed. Idle is now best-effort, followed by a short settle
+                # so XHRs fired by client-side routing are still captured.
+                try:
+                    await page.goto(url, timeout=timeout_ms, wait_until="load")
+                except Exception as exc:
+                    if not discovery.requests_observed:
+                        raise
+                    logger.warning("browser_navigation_partial", url=url, error=str(exc))
+                try:
+                    await page.wait_for_load_state("networkidle", timeout=_IDLE_WAIT_MS)
+                except Exception:
+                    pass  # never idle (long-poll/websocket): keep what we saw
+                await page.wait_for_timeout(_SETTLE_MS)
             except Exception as exc:
                 logger.warning("browser_navigation_failed", url=url, error=str(exc))
                 raise
