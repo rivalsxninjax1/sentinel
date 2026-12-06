@@ -14,3 +14,4 @@ build/
 .DS_Store
 /lab/**/data/
 /configs/*.local.yaml
+sentinel-*.patch
